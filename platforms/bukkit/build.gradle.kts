@@ -31,7 +31,7 @@ tasks.shadowJar {
     archiveFileName.set("OnAir-${version}.jar")
     mergeServiceFiles()
     dependencies {
-        include(project(":API"))
+        include(project(":onair-api"))
         include(project(":common"))
         include(dependency("com.github.as7ar:cime4j:.*"))
     }

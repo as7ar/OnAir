@@ -1,0 +1,325 @@
+package kr.astar.onair.runtime
+
+import kr.astar.onair.runtime.skript.SkriptBridge
+
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import org.bukkit.Bukkit
+import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.plugin.java.JavaPlugin
+import xyz.r2turntrue.chzzk4j.ChzzkClient
+import xyz.r2turntrue.chzzk4j.ChzzkClientBuilder
+import xyz.r2turntrue.chzzk4j.auth.ChzzkLegacyLoginAdapter
+import xyz.r2turntrue.chzzk4j.auth.ChzzkSimpleUserLoginAdapter
+import xyz.r2turntrue.chzzk4j.naver.NaverAutologinAdapter
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
+
+internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
+    private val settings = RuntimeSettings(plugin)
+    private val messages = MessageCatalog(plugin)
+    private val players = PlayerRepository(plugin.dataFolder.resolve("userdata"))
+    private val ownership = ChannelOwnershipRepository(plugin.dataFolder.resolve("connection"))
+    private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
+    private val claimedChannels = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, Set<String>>()
+    private val connectionVersions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, AtomicLong>()
+    private val connectionExecutor: ExecutorService = Executors.newFixedThreadPool(3) { task ->
+        Thread(task, "OnAir-Platform-Connection").apply { isDaemon = true }
+    }
+    private lateinit var adapters: AdapterRegistry
+    private lateinit var chzzk: ChzzkClient
+    private lateinit var commandRegistry: RuntimeCommandRegistry
+    private lateinit var velocity: VelocityBridge
+    private var placeholder: AutoCloseable? = null
+    @Volatile
+    private var stopped = false
+
+    fun start() {
+        plugin.saveDefaultConfig()
+        plugin.saveResource("locale/Bundle_ko_KR.properties", false)
+        plugin.saveResource("command.yml", false)
+        messages.load()
+        chzzk = createChzzkClient()
+        adapters = AdapterRegistry(listOf(
+            ChzzkAdapter(chzzk),
+            YoutubeAdapter(settings.youtubeKey),
+            ToonationAdapter(settings.debug) { channelId -> ownership.owner(StreamingPlatform.TOONATION, channelId) },
+            SoopAdapter(settings.debug, settings.soopBalloonAsWon),
+            TwitchAdapter(settings.twitchToken),
+            WeflabAdapter()
+        ))
+        Bukkit.getPluginManager().registerEvents(PlayerLifecycleListener(), plugin)
+        runCatching { SkriptBridge(plugin).register() }
+            .onFailure { plugin.logger.warning("Skript 연동 초기화에 실패했습니다: ${it.message}") }
+        commandRegistry = RuntimeCommandRegistry(plugin, messages, settings, this, players)
+        commandRegistry.register()
+        if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
+            placeholder = runCatching {
+                OnAirPlaceholder(plugin, this, ownership).also {
+                    check(it.register()) { "PlaceholderAPI 확장 등록에 실패했습니다." }
+                }
+            }.onFailure { plugin.logger.warning("PlaceholderAPI 연동 초기화에 실패했습니다: ${it.message}") }
+                .getOrNull()
+        }
+        velocity = VelocityBridge(plugin, this).also(VelocityBridge::register)
+        plugin.logger.info("OnAir runtime started.")
+    }
+
+    private fun createChzzkClient(): ChzzkClient {
+        val config = plugin.config
+        val builder = ChzzkClientBuilder(config.getString("chzzk.client.id"), config.getString("chzzk.client.secret"))
+        val access = config.getString("chzzk.api.accessToken").orEmpty()
+        val refresh = config.getString("chzzk.api.refreshToken").orEmpty()
+        val ses = config.getString("chzzk.cookie.ses").orEmpty()
+        val aut = config.getString("chzzk.cookie.aut").orEmpty()
+        val naverId = config.getString("chzzk.naver.id").orEmpty()
+        val naverPassword = config.getString("chzzk.naver.pw").orEmpty()
+        if (access.isNotBlank() && refresh.isNotBlank()) builder.withLoginAdapter(ChzzkSimpleUserLoginAdapter(access, refresh))
+        if (ses.isNotBlank() && aut.isNotBlank()) builder.withLoginAdapter(ChzzkLegacyLoginAdapter(aut, ses))
+        if (naverId.isNotBlank() && naverPassword.isNotBlank()) builder.withLoginAdapter(NaverAutologinAdapter(naverId, naverPassword))
+        return builder.build()
+    }
+
+    fun connect(player: Player, platform: StreamingPlatform, channelId: String, displayHint: String = ""): CompletableFuture<StreamIdentity> {
+        check(!stopped) { "OnAir가 종료 중입니다." }
+        require(channelId.isNotBlank()) { "채널 ID가 비어 있습니다." }
+        require(settings.isPlatformEnabled(platform)) { "${platform.koreanName} 플랫폼이 비활성화되어 있습니다." }
+
+        val playerId = player.uniqueId
+        val playerName = player.name
+        val key = playerId to platform
+        val owner = ownership.owner(platform, channelId)
+        require(owner == null || owner == playerId) { "이미 다른 플레이어가 등록한 채널입니다." }
+        val version = connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
+
+        return CompletableFuture.supplyAsync({
+            if (platform == StreamingPlatform.CHZZK) validateChzzk(channelId)
+            adapters.get(platform).connect(playerId, playerName, channelId, displayHint, this)
+        }, connectionExecutor).thenCompose { session ->
+            onMainThread {
+                try {
+                    check(!stopped) { "OnAir가 종료 중입니다." }
+                    val onlinePlayer = Bukkit.getPlayer(playerId)
+                        ?: error("플레이어가 접속 중이 아닙니다.")
+                    val identity = session.identity
+                    check(connectionVersions[key]?.get() == version) { "연결 요청이 취소되었습니다." }
+                    val claimed = setOf(identity.channelId)
+                    val conflictingOwner = claimed.firstNotNullOfOrNull { id ->
+                        ownership.owner(platform, id)?.takeIf { it != playerId }
+                    }
+                    check(conflictingOwner == null) { "이미 다른 플레이어가 등록한 채널입니다." }
+
+                    val previousIdentity = players.channel(playerId, platform)
+                    val previousClaims = claimedChannels[key].orEmpty() + listOfNotNull(previousIdentity?.channelId) +
+                        (if (owner == playerId) setOf(channelId) else emptySet())
+                    players.putConnection(playerId, identity)
+                    try {
+                        claimed.forEach { ownership.claim(platform, it, playerId) }
+                    } catch (error: Throwable) {
+                        if (previousIdentity == null) players.removeConnection(playerId, platform)
+                        else players.putConnection(playerId, previousIdentity)
+                        claimed.filterNot { it in previousClaims }.forEach { id ->
+                            runCatching { ownership.release(platform, id, playerId) }
+                        }
+                        throw error
+                    }
+
+                    val previous = sessions.put(key, session)
+                    claimedChannels[key] = claimed
+                    previous?.let { runCatching { it.close() } }
+                    (previousClaims - claimed).forEach { id ->
+                        runCatching { ownership.release(platform, id, playerId) }
+                            .onFailure { plugin.logger.warning("이전 채널 소유권 해제에 실패했습니다: ${it.message}") }
+                    }
+                    Bukkit.getPluginManager().callEvent(StreamConnectedEvent(onlinePlayer, identity))
+                    messages.sendRaw(onlinePlayer, "<green>${settings.platformName(platform)} 연결되었습니다: ${identity.displayName}</green>")
+                    identity
+                } catch (error: Throwable) {
+                    runCatching { session.close() }
+                    throw error
+                }
+            }.also { future ->
+                future.whenComplete { _, error ->
+                    if (error != null) runCatching { session.close() }
+                }
+            }
+        }
+    }
+
+    fun reportConnectionFailure(playerId: UUID, error: Throwable) {
+        val cause = generateSequence(error) { it.cause }.last()
+        val detail = cause.message?.takeIf(String::isNotBlank)
+        val politeEnding = listOf("입니다", "습니다", "됩니다", "했습니다", "되었습니다", "없습니다", "않습니다", "해주세요", "해 주세요", "십시오")
+        val message = detail?.takeIf { value -> politeEnding.any { ending -> value.contains("$ending.") || value.trimEnd().endsWith(ending) } }
+            ?: "플랫폼 연결에 실패했습니다. 자세한 내용은 서버 로그를 확인해 주세요."
+        plugin.logger.warning("플랫폼 연결 요청이 실패했습니다: ${cause.message ?: cause.javaClass.simpleName}")
+        onMainThread {
+            Bukkit.getPlayer(playerId)?.let { player ->
+                messages.sendRaw(player, "<red>$message</red>")
+            }
+        }
+    }
+
+    private fun <T> onMainThread(action: () -> T): CompletableFuture<T> {
+        val result = CompletableFuture<T>()
+        val task = Runnable {
+            runCatching(action).fold(result::complete, result::completeExceptionally)
+        }
+        if (Bukkit.isPrimaryThread()) task.run()
+        else runCatching { Bukkit.getScheduler().runTask(plugin, task) }
+            .onFailure(result::completeExceptionally)
+        return result
+    }
+
+    private fun validateChzzk(channelId: String) {
+        if (!settings.chzzkTagRequired && !settings.chzzkTitleRequired) return
+        val live = chzzk.fetchLiveStatus(channelId).get()
+        if (settings.chzzkTagRequired && settings.chzzkTagKeyword !in live.tags) {
+            error("치지직 방송 태그에 필수 키워드가 없습니다. 현재 태그: ${live.tags.joinToString()}")
+        }
+        if (settings.chzzkTitleRequired && !live.title.contains(settings.chzzkTitleKeyword)) {
+            error("치지직 방송 제목에 필수 키워드가 없습니다. 현재 제목: ${live.title}")
+        }
+    }
+
+    fun disconnect(playerId: UUID, platform: StreamingPlatform): Boolean {
+        val key = playerId to platform
+        connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
+        val session = sessions.remove(key)
+        val identity = session?.identity ?: players.channel(playerId, platform) ?: return false
+        runCatching { session?.close() }.onFailure { plugin.logger.warning("세션 종료 실패: ${it.message}") }
+        runCatching { players.removeConnection(playerId, platform) }
+            .onFailure { plugin.logger.warning("플레이어 연결 정보 삭제에 실패했습니다: ${it.message}") }
+        val releasedClaims = claimedChannels.remove(key).orEmpty() + identity.channelId
+        releasedClaims.forEach { id ->
+            runCatching { ownership.release(platform, id, playerId) }
+                .onFailure { plugin.logger.warning("채널 소유권 해제에 실패했습니다: ${it.message}") }
+        }
+        Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
+        return true
+    }
+
+    private fun suspendPlayer(playerId: UUID) {
+        StreamingPlatform.entries.forEach { platform ->
+            val key = playerId to platform
+            connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
+            sessions.remove(key)?.let { session ->
+                runCatching { session.close() }.onFailure { plugin.logger.warning("세션 종료 실패: ${it.message}") }
+            }
+        }
+    }
+
+    fun disconnectAll(playerId: UUID) = StreamingPlatform.entries.forEach { disconnect(playerId, it) }
+    fun connections(playerId: UUID) = players.connections(playerId)
+    fun preferences(playerId: UUID) = players.preferences(playerId)
+    fun updatePreference(playerId: UUID, path: String, value: Any?) = players.update(playerId, path, value)
+    fun identity(playerId: UUID, platform: StreamingPlatform) = players.channel(playerId, platform)
+    fun owner(channelId: String) = ownership.owner(channelId)
+
+    fun stop() {
+        if (stopped) return
+        stopped = true
+        sessions.values.toList().forEach { runCatching { it.close() } }
+        sessions.clear()
+        connectionExecutor.shutdownNow()
+        if (::commandRegistry.isInitialized) commandRegistry.close()
+        placeholder?.close()
+        placeholder = null
+        if (::velocity.isInitialized) velocity.close()
+        messages.close()
+        if (::chzzk.isInitialized) {
+            runCatching { chzzk.javaClass.methods.firstOrNull { it.name in setOf("close", "shutdown") && it.parameterCount == 0 }?.invoke(chzzk) }
+        }
+        plugin.logger.info("OnAir runtime stopped.")
+    }
+
+    override fun chat(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?) {
+        dispatch(ownerId) { player ->
+            val identity = players.channel(ownerId, platform)
+            val payload = StreamMessage(ownerId, platform, nickname, content)
+            val preference = players.preferences(ownerId)
+            if (preference.chatEnabled) {
+                val formatted = formatLegacy(settings.chatFormat, settings, platform, identity?.displayName.orEmpty(), payload.nickname, content)
+                deliver(player, preference.audience, formatted)
+            }
+            Bukkit.getPluginManager().callEvent(StreamChatEvent(player, payload))
+        }
+    }
+
+    override fun donation(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?, amount: Double) {
+        if (!amount.isFinite() || amount <= 0.0) return
+        dispatch(ownerId) { player ->
+            val identity = players.channel(ownerId, platform)
+            val resolvedName = nickname
+            val payload = StreamDonation(ownerId, platform, resolvedName, content, amount)
+            val preference = players.preferences(ownerId)
+            if (preference.donationEnabled) {
+                val formatted = formatLegacy(settings.donationFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)
+                if (settings.donationTitleEnabled) {
+                    player.sendTitle("", formatLegacy(settings.donationTitleFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount))
+                }
+                deliver(player, preference.audience, formatted)
+                executeDonationCommand(player, payload)
+            }
+            Bukkit.getPluginManager().callEvent(StreamDonationEvent(player, payload))
+        }
+    }
+
+    private fun executeDonationCommand(player: Player, donation: StreamDonation) {
+        val configured = settings.donationCommand(donation.amount) ?: return
+        if (configured.isBlank() || configured == "(console:)명령어") return
+        val console = configured.startsWith("console:", true)
+        val command = (if (console) configured.substringAfter(':') else configured)
+            .replace("{player}", player.name)
+            .replace("{user}", donation.nickname ?: settings.anonymousName)
+            .replace("{nick}", donation.nickname ?: settings.anonymousName)
+            .replace("{paid}", donation.amount.toString())
+            .replace("{msg}", donation.content.orEmpty())
+        if (console) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command)
+        else {
+            val wasOp = player.isOp
+            try { player.isOp = true; player.performCommand(command) } finally { player.isOp = wasOp }
+        }
+    }
+
+    private fun deliver(player: Player, audience: NotificationAudience, text: String) {
+        val component = LegacyComponentSerializer.legacyAmpersand().deserialize(text)
+        if (audience == NotificationAudience.SERVER) Bukkit.broadcast(component) else player.sendMessage(component)
+    }
+
+    private fun dispatch(ownerId: UUID, action: (Player) -> Unit) {
+        if (stopped) return
+        val task = Runnable {
+            if (!stopped) Bukkit.getPlayer(ownerId)?.takeIf(Player::isOnline)?.let(action)
+        }
+        if (Bukkit.isPrimaryThread()) task.run()
+        else runCatching { Bukkit.getScheduler().runTask(plugin, task) }
+            .onFailure { plugin.logger.warning("메인 스레드 이벤트 예약에 실패했습니다: ${it.message}") }
+    }
+
+    private inner class PlayerLifecycleListener : Listener {
+        @EventHandler
+        fun onJoin(event: PlayerJoinEvent) {
+            Bukkit.getScheduler().runTaskLater(plugin, Runnable {
+                if (stopped || !event.player.isOnline) return@Runnable
+                players.connections(event.player.uniqueId).forEach { identity ->
+                    runCatching { connect(event.player, identity.platform, identity.channelId, identity.displayName) }
+                        .onFailure { plugin.logger.warning("재연결 요청 실패 (${identity.platform}): ${it.message}") }
+                        .onSuccess { future -> future.whenComplete { _, error ->
+                            if (error != null) plugin.logger.warning("재연결 실패 (${identity.platform}): ${error.cause?.message ?: error.message}")
+                        } }
+                }
+            }, 1L)
+        }
+
+        @EventHandler
+        fun onQuit(event: PlayerQuitEvent) = suspendPlayer(event.player.uniqueId)
+    }
+}
