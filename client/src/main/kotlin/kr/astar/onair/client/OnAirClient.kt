@@ -76,32 +76,33 @@ object OnAirClient : ClientModInitializer {
             }
         }
 
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("onair", "donations")) { graphics, _ ->
+        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("onair", "donations")) { graphics ->
             if (!enabled || entries.isEmpty()) return@addLast
             val font = Minecraft.getInstance().font
-            val visible = entries.takeLast(maxLines)
+            val visible: List<Entry> = entries.toList().takeLast(maxLines)
             val x = 6
             var y = 6
             val width = visible.maxOfOrNull { entry ->
-                maxOf(font.width(entry.message), entry.title?.let(font::width) ?: 0)
+                maxOf(
+                    font.width(entry.message.visualOrderText),
+                    entry.title?.let { font.width(it.visualOrderText) } ?: 0
+                )
             }?.coerceAtMost(260) ?: 0
+
             visible.forEach { entry ->
-                val message = font.split(entry.message, 260)
-                val title = entry.title?.let { font.split(it, 260) }.orEmpty()
-                val height = (title.size + message.size) * (font.lineHeight + 2) + 8
+                val lineCount = if (entry.title == null) 1 else 2
+                val height = lineCount * (font.lineHeight + 2) + 8
                 if (backgroundOpacity > 0) {
                     val alpha = backgroundOpacity * 255 / 100
                     graphics.fill(x, y, x + width + 12, y + height, (alpha shl 24) or backgroundColor)
                 }
+
                 var lineY = y + 4
-                title.forEach {
-                    graphics.text(font, it, x + 6, lineY, 0xFFFFFFFF.toInt())
+                entry.title?.let { title ->
+                    graphics.text(font, title, x + 6, lineY, 0xFFFFFFFF.toInt())
                     lineY += font.lineHeight + 2
                 }
-                message.forEach {
-                    graphics.text(font, it, x + 6, lineY, 0xFFFFFFFF.toInt())
-                    lineY += font.lineHeight + 2
-                }
+                graphics.text(font, entry.message, x + 6, lineY, 0xFFFFFFFF.toInt())
                 y += height + 3
             }
         }
@@ -142,7 +143,7 @@ object OnAirClient : ClientModInitializer {
                 val formatting = ChatFormatting.getByCode(code)
                 style = when {
                     formatting == ChatFormatting.RESET -> Style.EMPTY
-                    formatting != null && formatting.isColor -> Style.EMPTY.withColor(formatting)
+                    formatting != null && formatting.color != null -> Style.EMPTY.withColor(formatting)
                     formatting == ChatFormatting.BOLD -> style.withBold(true)
                     formatting == ChatFormatting.ITALIC -> style.withItalic(true)
                     formatting == ChatFormatting.UNDERLINE -> style.withUnderlined(true)
