@@ -56,7 +56,6 @@ class OAHandler(private val player: Player) {
             }
 //            println("${player.strUUID()}.${plat.name.lowercase()}")
             val info=ConnectionManager.infoConfig.getString("${player.strUUID()}.${plat.name.lowercase()}")
-                .also { println("Connection info: ${it ?: "NULL"}") }
             cnm = cnm.replace("{platform}", plat.generate())
                 .replace(
                     "{connection-info}",

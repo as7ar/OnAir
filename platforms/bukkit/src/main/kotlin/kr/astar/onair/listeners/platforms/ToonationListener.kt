@@ -15,7 +15,6 @@ import org.bukkit.Bukkit
 class ToonationListener: ToonationEventListener {
     private val plugin= OnAir.plugin
     override fun onDonation(donation: Donation) {
-        plugin.reloadConfig()
         val cic= ConnectionManager.infoConfig
         val uuid=cic.getString(donation.alertBox)?.toUUID() ?: run {
             plugin.logger.warning(translate(

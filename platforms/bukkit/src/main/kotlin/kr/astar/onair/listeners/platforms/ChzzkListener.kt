@@ -1,6 +1,5 @@
 package kr.astar.onair.listeners.platforms
 
-import kr.astar.onair.OnAir
 import kr.astar.onair.data.event.ChatContent
 import kr.astar.onair.data.event.DonateContent
 import kr.astar.onair.enums.Platforms
@@ -13,11 +12,9 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 
 class ChzzkListener: Listener {
-    private val plugin= OnAir.plugin
 
     @EventHandler
     fun ChzzkChatEvent.onChat() {
-        plugin.reloadConfig()
         val player = player ?: return
         val userId = this.message.userId
         val nick = userIdToNick(userId) ?: ConfigSet.anon

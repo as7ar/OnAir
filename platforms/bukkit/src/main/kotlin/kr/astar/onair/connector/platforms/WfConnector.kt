@@ -24,7 +24,7 @@ class WfConnector: AbstractConnector(Platforms.WEFLAB) {
             val ws = if (first) builder.addListener(WeflabListener()).build() else builder.build()
 
             OnAir.wf[player.uniqueId] = ws
-            user.connect(platform, ws.idx)
+            user.connect(platform, ws.idx, ws.streamerData.id)
 
             player.sendMessage(translate("alert.connection.weflab", mapOf(
                 "name" to ws.streamerData.id,

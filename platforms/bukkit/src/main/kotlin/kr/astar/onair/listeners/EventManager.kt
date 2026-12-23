@@ -11,88 +11,80 @@ import kr.astar.onair.events.StreamingChatEvent
 import kr.astar.onair.events.StreamingDonateEvent
 import kr.astar.onair.utils.ConfigSet
 import kr.astar.onair.utils.Debugger
-import kr.astar.onair.utils.Utils.asynchronously
 import kr.astar.onair.utils.Utils.generate
 import kr.astar.onair.utils.Utils.performCommandAsOP
-import kr.astar.onair.utils.Utils.runTask
 import kr.astar.onair.utils.Utils.sendMessage
 import kr.astar.onair.utils.Utils.translate
 import kr.astar.onair.utils.toComponent
 import kr.astar.onair.utils.toLegacyString
-import net.kyori.adventure.title.Title
 import org.bukkit.Bukkit
-import org.bukkit.OfflinePlayer
 import org.bukkit.entity.Player
 
 class EventManager(private val platforms: Platforms) {
-    private val plugin= OnAir.plugin
+    private val plugin = OnAir.plugin
 
     fun onChat(chat: ChatContent) {
-        plugin.reloadConfig()
         val player = chat.offlinePlayer.player ?: return
-
-        safely(player) {
-            asynchronously {
+        runOnMainThread {
+            safely(player) {
                 val userData = UserData(player)
-                if (
-                    !userData.getChat()
-                    || !ConnectionManager.isConnected(player, platforms)
-                ) return@asynchronously
+                if (userData.getChat() && ConnectionManager.isConnected(player, platforms)) {
+                    val formatted = formatMessage(
+                        ConfigSet.chatFormat, chat.nickname, chat.content, player
+                    )
 
-                val formatted = formatMessage(
-                    ConfigSet.chatFormat,
-                    chat.nickname, chat.content, player
-                )
-
-                runTask {
                     when (userData.getMessageTarget()) {
                         MessageTarget.STREAMER -> player.sendMessage(formatted)
-                        else -> Bukkit.broadcastMessage(formatted.toLegacyString())
+                        MessageTarget.EVERYONE -> Bukkit.broadcastMessage(formatted.toLegacyString())
                     }
                 }
-            }
 
-            callChatEvent(player, chat)
+                Bukkit.getPluginManager().callEvent(
+                    StreamingChatEvent(player, platforms, chat.nickname, chat.content)
+                )
+            }
         }
     }
 
     fun onDonate(donate: DonateContent) {
-        plugin.reloadConfig()
         val player = donate.offlinePlayer.player ?: return
-
-        safely(player) {
-            asynchronously {
+        runOnMainThread {
+            safely(player) {
                 val userData = UserData(player)
-                if (
-                    !userData.getDonate()
-                    || !ConnectionManager.isConnected(player, platforms)
-                ) return@asynchronously
+                if (userData.getDonate() && ConnectionManager.isConnected(player, platforms)) {
+                    val formatted = formatMessage(
+                        ConfigSet.donation.donationFormat,
+                        donate.nickname,
+                        donate.content,
+                        player,
+                        donate.payAmount
+                    )
+                    val title = formatMessage(
+                        ConfigSet.donation.titleFormat,
+                        donate.nickname,
+                        donate.content,
+                        player,
+                        donate.payAmount
+                    )
 
-                val formatted = formatMessage(
-                    ConfigSet.donation.donationFormat,
-                    donate.nickname, donate.content, player,
-                    donate.payAmount
-                )
+                    if (ConfigSet.donation.showTitle) {
+                        player.sendTitle("", title.toLegacyString())
+                    }
 
-                val titleComponent = formatMessage(
-                    ConfigSet.donation.titleFormat,
-                    donate.nickname, donate.content, player,
-                    donate.payAmount
-                )
+                    when (userData.getMessageTarget()) {
+                        MessageTarget.STREAMER -> player.sendMessage(formatted)
+                        MessageTarget.EVERYONE -> Bukkit.broadcastMessage(formatted.toLegacyString())
+                    }
 
-                if (ConfigSet.donation.showTitle) {
-                    player.sendTitle("", titleComponent.toLegacyString())
+                    executeCommand(player, donate)
                 }
 
-                when (userData.getMessageTarget()) {
-                    MessageTarget.STREAMER -> player.sendMessage(formatted)
-                    else -> Bukkit.broadcastMessage(formatted.toLegacyString())
-                }
-
-                executeCommand(player, donate)
+                Bukkit.getPluginManager().callEvent(
+                    StreamingDonateEvent(
+                        player, platforms, donate.nickname, donate.content, donate.payAmount
+                    )
+                )
             }
-
-            callDonateEvent(player, donate)
         }
     }
 
@@ -100,70 +92,52 @@ class EventManager(private val platforms: Platforms) {
         baseFormat: String?,
         nickname: String?,
         message: String?,
-        player: OfflinePlayer,
+        player: Player,
         paid: Double? = null
     ) = (baseFormat
-        ?.replace("{msg}", message ?: "")
+        ?.replace("{msg}", message.orEmpty())
         ?.replace("{nick}", nickname ?: ConfigSet.anon)
         ?.replace("{plat}", platforms.generate())
         ?.replace("{ch}", getChannelName(player))
-        ?.replace("{paid}", paid?.toString() ?: "")
+        ?.replace("{paid}", paid?.toString().orEmpty())
         ?.replace(Regex("\\{[^}]*}|:[^:]+:"), ConfigSet.emoticon)
         ?.trim() ?: "{nick}: {msg}").toComponent()
 
     private fun executeCommand(player: Player, donate: DonateContent) {
         val command = ConfigSet.donation.command(donate.payAmount.toInt()) ?: return
-        val isConsole= command.startsWith("console:", true)
-                || command.contains("console:")
+        val consoleCommand = command.startsWith("console:", ignoreCase = true)
         val parsed = command
             .replace("{player}", player.name)
             .replace("{nick}", donate.nickname ?: ConfigSet.anon)
             .replace("{paid}", donate.payAmount.toString())
-            .replace("{msg}", donate.content ?: "")
-            .replace("console:", "")
+            .replace("{msg}", donate.content.orEmpty())
+            .let { if (consoleCommand) it.substringAfter(':').trimStart() else it }
 
-        Debugger.debug("Executing donation command: $parsed, console command: $isConsole")
-        if (isConsole) Bukkit.dispatchCommand(
-            Bukkit.getServer().consoleSender,
-            parsed
-        )
-        else player.performCommandAsOP(parsed)
-    }
-
-    private fun callChatEvent(player: Player, chat: ChatContent) {
-        runTask {
-            Bukkit.getPluginManager().callEvent(StreamingChatEvent(
-                player, platforms, chat.nickname, chat.content
-            ))
+        Debugger.debug("Executing donation command: $parsed, console command: $consoleCommand")
+        if (consoleCommand) {
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), parsed)
+        } else {
+            player.performCommandAsOP(parsed)
         }
     }
 
-    private fun callDonateEvent(player: Player, donate: DonateContent) {
-        runTask {
-            Bukkit.getPluginManager().callEvent(StreamingDonateEvent(
-                player, platforms, donate.nickname, donate.content, donate.payAmount
-            ))
+    private fun getChannelName(player: Player): String =
+        UserData(player).getChannelData(platforms).display.ifBlank { "UNKNOWN" }
+
+    private inline fun runOnMainThread(crossinline action: () -> Unit) {
+        if (Bukkit.isPrimaryThread()) {
+            action()
+        } else {
+            Bukkit.getScheduler().runTask(plugin, Runnable { action() })
         }
     }
 
-    private fun getChannelName(player: OfflinePlayer): String {
-        val userConfig = UserData(player).getConfig()
-        val name = userConfig.getString(
-            "user.connection.${platforms.name.lowercase()}.display"
-        )
-        val id = ConnectionManager.infoConfig
-            .getString(player.uniqueId.toString()) ?: "UNKNOWN"
-        return when (platforms) {
-            Platforms.CHZZK -> name ?: OnAir.chzzkClient.fetchChannel(id)?.get()?.channelName ?: "UNKNOWN"
-            else -> name ?: "UNKNOWN"
-        }
-    }
-
-    private inline fun safely(player:Player, block: () -> Unit) {
+    private inline fun safely(player: Player, action: () -> Unit) {
         try {
-            block()
+            action()
         } catch (e: Exception) {
-            player.sendMessage(translate("system.boom"), true)
+            player.sendMessage(translate("system.boom", mapOf("err" to (e.message ?: "unknown"))), true)
+            plugin.logger.severe("Failed to process ${platforms} event for ${player.name}: ${e.message}")
             e.printStackTrace()
         }
     }

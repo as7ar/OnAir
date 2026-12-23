@@ -34,7 +34,7 @@ class SpConnector: AbstractConnector(Platforms.SOOP) {
 
             OnAir.sp[player.uniqueId] = ws
 
-            user.connect(platform, id)
+            user.connect(platform, id, liveInfo.BJNICK)
 
             player.sendMessage(translate("alert.connection.soop", mapOf(
                 "name" to liveInfo.BJNICK,

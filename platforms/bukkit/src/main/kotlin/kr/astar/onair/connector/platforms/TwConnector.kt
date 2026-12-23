@@ -6,38 +6,38 @@ import kr.astar.onair.data.ConnectionManager
 import kr.astar.onair.enums.Platforms
 import kr.astar.onair.listeners.platforms.TwitchListener
 import kr.astar.onair.utils.ConfigSet
-import kr.astar.onair.utils.Utils.translate
 import kr.astar.onair.utils.Utils.sendMessage
+import kr.astar.onair.utils.Utils.translate
 import kr.astar.api.twitchLiv.TwitchBuilder
 import org.bukkit.entity.Player
 
-class TwConnector: AbstractConnector(Platforms.TWITCH) {
+class TwConnector : AbstractConnector(Platforms.TWITCH) {
     override fun connect(player: Player, id: String) = safeRun(player) {
-        withUserData(player) { user, config->
+        withUserData(player) { user, config ->
             if (!ConnectionManager.connectionCheck(player, id)) return@withUserData
 
-            val first = config.getBoolean("user.connection.chzzk.first", true)
+            val first = config.getBoolean("user.connection.twitch.first", true)
 
             OnAir.tw[player.uniqueId]?.shutdown()
 
-            val builder= TwitchBuilder()
-            builder.id= id
-            builder.TOKEN= ConfigSet.twitch.TOKEN
-            builder.clientId= ConfigSet.twitch.CLIENT_ID
-            builder.clientSecret= ConfigSet.twitch.CLIENT_SECRET
-            if (first) builder.addListener(TwitchListener())
+            val builder = TwitchBuilder().apply {
+                this.id = id
+                TOKEN = ConfigSet.twitch.TOKEN
+                clientId = ConfigSet.twitch.CLIENT_ID
+                clientSecret = ConfigSet.twitch.CLIENT_SECRET
+                if (first) addListener(TwitchListener())
+            }
 
-            val twitch= builder.build()
+            val twitch = builder.build()
+            OnAir.tw[player.uniqueId] = twitch
 
-            OnAir.tw[player.uniqueId]= twitch
+            val name = twitch.fetchChannelName()
+            val followers = twitch.fetchChannelFollowers()
 
-            val name= twitch.fetchChannelName()
-            val fol= twitch.fetchChannelFollowers()
-
-            user.connect(platform, id)
-            player.sendMessage(translate("alert.connection.chzzk", mapOf(
+            user.connect(platform, id, name)
+            player.sendMessage(translate("alert.connection.twitch", mapOf(
                 "name" to name,
-                "fol" to fol.toString()
+                "fol" to followers.toString()
             )), true)
         }
     }

@@ -1,6 +1,5 @@
 package kr.astar.onair.listeners.platforms
 
-import kr.astar.onair.OnAir
 import kr.astar.onair.data.ConnectionManager
 import kr.astar.onair.data.event.ChatContent
 import kr.astar.onair.data.event.DonateContent
@@ -18,7 +17,6 @@ import org.bukkit.entity.Player
 
 class YoutubeListener : YouTubeEventListener {
 
-    private val plugin = OnAir.plugin
     private val eventManager = EventManager(Platforms.YOUTUBE)
 
     private fun getPlayerByVideoId(videoId: String): Player? {
@@ -40,7 +38,6 @@ class YoutubeListener : YouTubeEventListener {
     }
 
     override fun onChat(chat: Chatting) {
-        plugin.reloadConfig()
         val player = getPlayerByVideoId(chat.videoId) ?: return
 
         runTask {

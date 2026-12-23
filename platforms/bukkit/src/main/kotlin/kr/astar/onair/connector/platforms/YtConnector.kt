@@ -39,7 +39,7 @@ class YtConnector: AbstractConnector(Platforms.YOUTUBE) {
             OnAir.yt[player.uniqueId] = ytInstance
             youtubeInfo = channelInfo
 
-            user.connect(platform, id)
+            user.connect(platform, id, channelInfo.channelName)
 
             player.sendMessage(translate("alert.connection.youtube", mapOf(
                 "name" to channelInfo.channelName,

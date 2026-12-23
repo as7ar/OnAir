@@ -9,33 +9,39 @@ import org.bukkit.entity.Player
 
 class Streamer(private val player: Player) {
     fun getUserdata(): UserData = UserData(player)
+
     fun getPlayer(): Player = player
-    fun  connect(platforms: Platforms, channelName:String, id:String) {
+
+    fun connect(platforms: Platforms, channelName: String, id: String) {
         ConnectionManager.Manager(player).connect(platforms, channelName, id)
     }
+
     fun disconnect(platforms: Platforms) {
         ConnectionManager.Manager(player).disconnect(platforms)
     }
 
     fun disconnectAll() {
-        getUserdata().getConnections().forEach {
-            ConnectionManager.Manager(player).disconnect(it)
-        }
+        getUserdata().getConnections().toList().forEach(::disconnect)
     }
 
     fun saveTemp() {
-        val data=getUserdata()
-        val l= data.getConnections().joinToString("|") { data.getChannelData(it).toString() }
-        Temp.addTemp("${player.uniqueId}", l)
+        val userData = getUserdata()
+        val serialized = userData.getConnections()
+            .joinToString("|") { userData.getChannelData(it).toString() }
+        Temp.addTemp(player.uniqueId.toString(), serialized)
     }
 
     fun loadTemp() {
-        try {
-            val data= Temp.getTemp("${player.uniqueId}", String::class) ?: return
-            val l= data.split("|").map { it.toChannelData() }
-            l.forEach {
-                ConnectionManager.Manager(player).connect(it.platforms, it.display, it.id)
+        val serialized = Temp.getTemp(player.uniqueId.toString(), String::class) ?: return
+        serialized.split('|')
+            .filter(String::isNotBlank)
+            .forEach { entry ->
+                runCatching { entry.toChannelData() }
+                    .onSuccess { data ->
+                        if (data.platforms != Platforms.UNKNOWN) {
+                            connect(data.platforms, data.display, data.id)
+                        }
+                    }
             }
-        } catch (_: NullPointerException) {}
     }
 }

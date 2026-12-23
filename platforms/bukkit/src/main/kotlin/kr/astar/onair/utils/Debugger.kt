@@ -7,7 +7,6 @@ class Debugger {
         private val plugin= OnAir.plugin
         @JvmStatic
         fun debug(string: String) {
-            plugin.reloadConfig()
             if (!ConfigSet.debug) return
             plugin.log.info("[DEBUG] $string")
         }

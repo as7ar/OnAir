@@ -10,101 +10,84 @@ import kr.astar.onair.utils.Utils.translate
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 
-class OACommand: Command(
+class OACommand : Command(
     ConfigSet.Command.oa.name,
     ConfigSet.Command.oa.aliases,
     ConfigSet.Command.oa.description,
     "astar.oa.channel"
 ) {
-
-    override fun execute(
-        sender: CommandSender,
-        args: Array<out String>
-    ): Boolean {
-        if (sender !is Player) return true
-        val steamer= Streamer(sender)
-        val handler= OAHandler(sender)
-        if (!sender.hasPermission("apo.oa.channel")) {
+    override fun execute(sender: CommandSender, args: Array<out String>): Boolean {
+        if (sender !is Player) {
+            sender.sendMessage("이 명령어는 플레이어만 사용할 수 있어.")
+            return true
+        }
+        if (!sender.hasPermission("astar.oa.channel")) {
             sender.sendMessage(translate("command.oa.permission.no"), true)
             return true
         }
+
+        val handler = OAHandler(sender)
         if (args.isEmpty()) {
             handler.help()
             return true
         }
 
-        val userData= UserData(sender)
-        val action = args[0] // 등록 / 등록해제 / 정보 / 설정 / 도움말
-
-        when(action) {
+        when (args[0]) {
             "등록" -> {
-                if(args.size < 4) { handler.help(); return true }
-                val plat = args[1].toPlatform()
-                val channelName = args[2]
-                val id = args[3]
-                steamer.connect(plat, channelName, id)
+                if (args.size < 4) {
+                    handler.help()
+                    return true
+                }
+                Streamer(sender).connect(args[1].toPlatform(), args[2], args[3])
             }
-
             "등록해제" -> {
-                if(args.size < 2) { handler.help(); return true }
-                val plat = args[1].toPlatform()
-                steamer.disconnect(plat)
+                if (args.size < 2) {
+                    handler.help()
+                    return true
+                }
+                Streamer(sender).disconnect(args[1].toPlatform())
             }
-
-            "정보" -> handler.viewConnection(userData)
-
+            "정보" -> handler.viewConnection(UserData(sender))
             "설정" -> {
-                if(args.size < 3) { handler.help(); return true }
-                val setting = args[1]
-                val value = args[2]
-                val value1 = if(args.size >=4) args[3] else "none"
-                handler.setSetting(setting, value, value1)
+                if (args.size < 3) {
+                    handler.help()
+                    return true
+                }
+                handler.setSetting(
+                    args[1],
+                    args[2],
+                    args.getOrNull(3) ?: "none"
+                )
             }
-
             "도움말" -> handler.help()
             else -> handler.help()
         }
-
         return true
     }
 
-    override fun tabComplete(
+    override fun tabComplete(sender: CommandSender, args: Array<out String>): List<String> {
+        val platforms = ConfigSet.plats
+        val actions = listOf("등록", "등록해제", "정보", "설정", "도움말")
+        val settings = listOf("채팅알림", "후원알림", "메세지대상", "채널이름")
 
-        sender: CommandSender,
-
-        args: Array<out String>
-
-    ): List<String> {
-        val tab = mutableListOf<String>()
-
-        val plats=ConfigSet.plats
-        val args1=arrayOf("등록","등록해제","정보","설정","도움말")
-        val args2=arrayOf("채팅알림", "후원알림", "메세지대상", "채널이름")
-        val args3=arrayOf("켜기", "끄기")
-        val args4=arrayOf("스트리머만", "전체")
-
-        if(args.size == 1) tab.addAll(args1)
-        if(args.size == 2) {
-            when(args[0]) {
-                args1[0],args1[1] -> tab.addAll(plats)
-                args1[3] -> tab.addAll(args2)
+        return when (args.size) {
+            1 -> actions.filter { it.startsWith(args[0], true) }
+            2 -> when (args[0]) {
+                "등록", "등록해제" -> platforms.filter { it.startsWith(args[1], true) }
+                "설정" -> settings.filter { it.startsWith(args[1], true) }
+                else -> emptyList()
             }
+            3 -> when {
+                args[0] == "등록" -> listOf("채널명")
+                args[0] == "설정" && args[1] == "채널이름" -> platforms
+                args[0] == "설정" && args[1] in listOf("채팅알림", "후원알림") -> listOf("켜기", "끄기")
+                args[0] == "설정" && args[1] == "메세지대상" -> listOf("스트리머만", "전체")
+                else -> emptyList()
+            }.filter { it.startsWith(args[2], true) }
+            4 -> if (args[0] == "등록") listOf("ID")
+                else if (args[1] == "채널이름") listOf("새채널이름")
+                else emptyList()
+            else -> emptyList()
         }
-        if(args.size == 3) {
-            if(args[0] == args1[0]) tab.add("채널명")
-            if(args[0] == args1[3]) {
-                when(args[1]) {
-                    "채널이름" -> tab.addAll(plats)
-                    "채팅알림", "후원알림" -> tab.addAll(args3)
-                    "메세지대상" -> tab.addAll(args4)
-                    else -> tab.add("값")
-                }
-            }
-        }
-        if(args.size == 4) {
-            if(args[0] == "등록") tab.add("ID")
-            if(args[1] == "채널이름") tab.add("새채널이름")
-        }
-        return tab
     }
 }
