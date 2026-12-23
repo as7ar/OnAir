@@ -2,7 +2,9 @@ use crate::net::{self, Events, Protocol, Timing};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::ffi::{CStr, CString};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -194,4 +196,39 @@ async fn cime_refreshes_token_and_recovers_from_subscribe_failure() {
     .await
     .unwrap();
     task.abort();
+}
+
+
+struct LeaveOnTick(Arc<AtomicBool>);
+
+impl Protocol for LeaveOnTick {
+    fn on_text(&mut self, _text: &str) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn should_leave(&mut self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+#[tokio::test]
+async fn protocol_can_leave_without_incoming_frames() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let _socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(3)).await;
+    });
+
+    let leave = Arc::new(AtomicBool::new(false));
+    let signal = leave.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        signal.store(true, Ordering::Relaxed);
+    });
+
+    let (events, _receiver) = sink();
+    let result = net::socket(&url, &timing(5), &events, &mut LeaveOnTick(leave)).await;
+    assert!(result.is_ok());
 }
