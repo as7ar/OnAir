@@ -3,7 +3,6 @@ use serde_json::{json, Value};
 use streaming_rs::{Connection, Event};
 use streaming_rs::{cime, soop, toonation, weflab, twitch, youtube};
 use std::future::Future;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const HELIX: &str = "https://api.twitch.tv/helix";
@@ -107,10 +106,8 @@ async fn forward<T: Send + 'static, C: Send + 'static>(
 }
 
 pub async fn cime(config: Value, events: Events) {
-    let tokens = Arc::new(Mutex::new((
-        text(&config["accessToken"]),
-        text(&config["refreshToken"]),
-    )));
+    let access_token = text(&config["accessToken"]);
+    let refresh_token = text(&config["refreshToken"]);
     let client_id = text(&config["clientId"]);
     let client_secret = text(&config["clientSecret"]);
     let kinds: Vec<String> = config["events"]
@@ -121,21 +118,13 @@ pub async fn cime(config: Value, events: Events) {
         .map(str::to_string)
         .collect();
 
-    let token_state = tokens.clone();
     let token_events = events.clone();
     let Some(connection) = connect(&events, || {
-        let (access_token, refresh_token) = token_state
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        let token_state = token_state.clone();
         let token_events = token_events.clone();
-        cime::Cime::builder(access_token, refresh_token)
+        cime::Cime::builder(&access_token, &refresh_token)
             .credentials(&client_id, &client_secret)
             .events(kinds.clone())
             .on_tokens(move |tokens| {
-                *token_state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                    (tokens.access.clone(), tokens.refresh.clone());
                 token_events.emit(json!({
                     "type": "token", "accessToken": tokens.access, "refreshToken": tokens.refresh
                 }));
