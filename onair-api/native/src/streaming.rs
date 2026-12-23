@@ -161,13 +161,13 @@ pub async fn weflab(config: Value, events: Events) {
 }
 
 pub async fn youtube_channel(config: &Value) -> Result<Value, String> {
-    let client = youtube::YouTube::new(text(&config["key"])).map_err(|e| e.to_string())?;
+    let client = youtube::YouTube::new().map_err(|e| e.to_string())?;
     let info = client.channel_info(&text(&config["video"])).await.map_err(|e| e.to_string())?;
     Ok(json!({"name": info.name, "subscribers": info.subscriber_count.map(|n| n.to_string()).unwrap_or_default()}))
 }
 
 pub async fn youtube(config: Value, events: Events) {
-    let client = match youtube::YouTube::new(text(&config["key"])) {
+    let client = match youtube::YouTube::new() {
         Ok(client) => client,
         Err(error) => { events.error(error); return; }
     };
@@ -178,9 +178,13 @@ pub async fn youtube(config: Value, events: Events) {
             youtube::YouTubeEvent::Chat { message, text } => ("chat", message, text, String::new()),
             youtube::YouTubeEvent::SuperChat { message, comment, .. } => ("superchat", message, comment, String::new()),
             youtube::YouTubeEvent::SuperSticker { message, sticker_id, .. } => ("supersticker", message, String::new(), sticker_id),
+            youtube::YouTubeEvent::Membership { message, text } => ("membership", message, text, String::new()),
         };
-        let details = if kind == "superchat" { &message.raw["snippet"]["superChatDetails"] }
-            else { &message.raw["snippet"]["superStickerDetails"] };
+        let details = match kind {
+            "superchat" => &message.raw["snippet"]["superChatDetails"],
+            "supersticker" => &message.raw["snippet"]["superStickerDetails"],
+            _ => &Value::Null,
+        };
         let amount = details["amountMicros"].as_str().and_then(|s| s.parse::<f64>().ok())
             .or_else(|| details["amountMicros"].as_f64()).unwrap_or(0.0) / 1_000_000.0;
         json!({
