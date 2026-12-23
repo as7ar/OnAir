@@ -1,9 +1,6 @@
 mod cime;
 mod net;
 mod streaming;
-mod toonation;
-mod weflab;
-mod youtube;
 
 #[cfg(test)]
 mod tests;
@@ -117,11 +114,11 @@ pub unsafe extern "C" fn oa_call(config: *const c_char) -> *mut c_char {
         handle.spawn(async move {
             let result = match config["kind"].as_str() {
                 Some("soop_live") => streaming::soop_live(&config).await,
-                Some("toonation_payload") => toonation::payload(&config).await,
-                Some("toonation_streamer") => toonation::streamer(&config).await,
-                Some("weflab_login") => weflab::login(&config).await,
+                Some("toonation_payload") => streaming::toonation_payload(&config).await,
+                Some("toonation_streamer") => streaming::toonation_streamer(&config).await,
+                Some("weflab_login") => streaming::weflab_login(&config).await,
                 Some("twitch_info") => streaming::twitch_info(&config).await,
-                Some("youtube_prepare") => youtube::prepare(&config).await,
+                Some("youtube_prepare") => streaming::youtube_prepare(&config).await,
                 Some("youtube_channel") => streaming::youtube_channel(&config).await,
                 _ => Err("unknown request".to_string()),
             };

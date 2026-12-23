@@ -236,3 +236,131 @@ pub async fn twitch(config: Value, events: Events) {
     };
     tokio::join!(chat, notifications);
 }
+
+/// Resolves the socket payload of an alert box key.
+pub async fn toonation_payload(config: &Value) -> Result<Value, String> {
+    let key = config["key"].as_str().ok_or("config: key missing")?;
+    let page = net::http()?
+        .get(format!("https://toon.at/widget/alertbox/{key}"))
+        .send()
+        .await
+        .map_err(|error| format!("http: {}", error.without_url()))?
+        .text()
+        .await
+        .map_err(|error| format!("http: {}", error.without_url()))?;
+    let pattern = regex::Regex::new(r#"\\u0022payload\\u0022:\\u0022(.*?)\\u0022,"#).map_err(|error| error.to_string())?;
+    let found = pattern.captures(&page).ok_or("token: payload not found")?;
+    Ok(Value::String(found[1].to_string()))
+}
+
+/// Reads the creator name from the rendered donate page using a local Chrome.
+pub async fn toonation_streamer(config: &Value) -> Result<Value, String> {
+    let id = config["id"].as_str().ok_or("config: id missing")?;
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err("config: invalid id".to_string());
+    }
+    let candidates = [
+        std::env::var("CHROME_PATH").unwrap_or_default(),
+        "google-chrome".into(),
+        "google-chrome-stable".into(),
+        "chromium".into(),
+        "chromium-browser".into(),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe".into(),
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome".into(),
+    ];
+    for binary in candidates.iter().filter(|binary| !binary.is_empty()) {
+        let mut command = tokio::process::Command::new(binary);
+        command
+            .args(["--headless", "--disable-gpu", "--virtual-time-budget=5000", "--dump-dom"])
+            .arg(format!("https://toon.at/donate/{id}"))
+            .kill_on_drop(true);
+        let Ok(result) = tokio::time::timeout(Duration::from_secs(20), command.output()).await else {
+            return Err("chrome: timed out".to_string());
+        };
+        let Ok(output) = result else { continue };
+        let dom = String::from_utf8_lossy(&output.stdout);
+        let pattern = regex::Regex::new(r#"class="[^"]*DisplayCreatorName[^"]*"[^>]*>(?:\s*<[^>]+>)*\s*([^<]+)"#)
+            .map_err(|error| error.to_string())?;
+        let found = pattern.captures(&dom).ok_or("streamer: name not found")?;
+        let name = found[1].trim().replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+        return Ok(Value::String(name));
+    }
+    Err("chrome: executable not found, set CHROME_PATH".to_string())
+}
+
+/// Reads the login data embedded in a Weflab page.
+pub async fn weflab_login(config: &Value) -> Result<Value, String> {
+    let key = config["key"].as_str().ok_or("config: key missing")?;
+    let page = net::http()?
+        .get(format!("https://weflab.com/page/{key}"))
+        .send()
+        .await
+        .map_err(|error| format!("http: {}", error.without_url()))?
+        .text()
+        .await
+        .map_err(|error| format!("http: {}", error.without_url()))?;
+    let start = page.find("loginData = {").ok_or("token: loginData not found")?;
+    let body = &page[start + "loginData = ".len()..];
+    let data = serde_json::Deserializer::from_str(body)
+        .into_iter::<Value>()
+        .next()
+        .and_then(Result::ok)
+        .ok_or("json: invalid loginData")?;
+    if text(&data["idx"]).is_empty() {
+        return Err("token: idx not found".to_string());
+    }
+    Ok(json!({
+        "loginType": text(&data["login_type"]),
+        "idx": text(&data["idx"]),
+        "userid": text(&data["userid"]),
+        "name": text(&data["user"]["name"]),
+        "email": text(&data["user"]["email"]),
+        "mobile": data["mobile"].as_bool().unwrap_or(false),
+        "ios": data["ios"].as_bool().unwrap_or(false)
+    }))
+}
+
+const API: &str = "https://www.googleapis.com/youtube/v3";
+
+/// Calls one YouTube Data API resource.
+async fn get(resource: &str, key: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+    let request = net::http()?.get(format!("{API}/{resource}")).header("X-Goog-Api-Key", key).query(query);
+    net::fetch_json(request).await.map_err(classify)
+}
+
+/// Prefixes an API error with its category, based on the reason Google reports.
+fn classify(error: String) -> String {
+    let body = net::error_body(&error);
+    let reasons: Vec<&str> = ["errors", "details"]
+        .iter()
+        .filter_map(|key| body["error"][*key].as_array())
+        .flatten()
+        .filter_map(|item| item["reason"].as_str())
+        .collect();
+    let has = |names: &[&str]| reasons.iter().any(|reason| names.contains(reason));
+    let code = if has(&["keyInvalid", "API_KEY_INVALID", "keyExpired", "API_KEY_EXPIRED"]) {
+        "apikey"
+    } else if has(&["quotaExceeded", "dailyLimitExceeded", "RATE_LIMIT_EXCEEDED", "rateLimitExceeded"]) {
+        "quota"
+    } else if has(&["liveChatEnded", "liveChatNotFound", "liveChatDisabled"]) {
+        "ended"
+    } else if has(&["pageTokenInvalid", "invalidPageToken"]) {
+        "page"
+    } else {
+        return error;
+    };
+    format!("{code}: {error}")
+}
+
+/// Validates the key and resolves the live chat id of a video.
+pub async fn youtube_prepare(config: &Value) -> Result<Value, String> {
+    let key = text(&config["key"]);
+    let video = text(&config["video"]);
+    let body = get("videos", &key, &[("part", "liveStreamingDetails"), ("id", &video)]).await?;
+    let item = body["items"].get(0).ok_or("video: not found")?;
+    let chat = text(&item["liveStreamingDetails"]["activeLiveChatId"]);
+    if chat.is_empty() {
+        return Err("chat: no active live chat".to_string());
+    }
+    Ok(Value::String(chat))
+}
