@@ -37,7 +37,11 @@ public final class NativeSession implements AutoCloseable {
             LOGGER.log(Level.SEVERE, "OnAir session " + id + " stopped unexpectedly", error);
         } finally {
             closed = true;
-            NativeRuntime.forget(this);
+            try {
+                NativeRuntime.release(this);
+            } catch (Throwable error) {
+                LOGGER.log(Level.WARNING, "Failed to release native session " + id, error);
+            }
         }
     }
 
