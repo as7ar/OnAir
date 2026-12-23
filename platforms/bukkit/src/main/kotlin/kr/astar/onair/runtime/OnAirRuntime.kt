@@ -43,8 +43,9 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
     fun start() {
         plugin.saveDefaultConfig()
-        plugin.saveResource("lang/ko.json", false)
+        plugin.saveResource("locale/Bundle_ko_KR.properties", false)
         plugin.saveResource("command.yml", false)
+        messages.load()
         chzzk = createChzzkClient()
         adapters = AdapterRegistry(listOf(
             ChzzkAdapter(chzzk),
@@ -232,6 +233,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         placeholder?.close()
         placeholder = null
         if (::velocity.isInitialized) velocity.close()
+        messages.close()
         if (::chzzk.isInitialized) {
             runCatching { chzzk.javaClass.methods.firstOrNull { it.name in setOf("close", "shutdown") && it.parameterCount == 0 }?.invoke(chzzk) }
         }

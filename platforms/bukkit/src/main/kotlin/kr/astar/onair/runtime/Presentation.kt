@@ -1,96 +1,106 @@
 package kr.astar.onair.runtime
 
-import com.google.gson.JsonObject
-import com.google.gson.JsonParser
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import net.kyori.adventure.translation.GlobalTranslator
+import net.kyori.adventure.translation.TranslationStore
+import net.kyori.adventure.util.UTF8ResourceBundleControl
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
+import org.bukkit.configuration.file.YamlConfiguration
+import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
+import java.util.Locale
+import java.util.ResourceBundle
 
-internal class MessageCatalog(private val plugin: org.bukkit.plugin.java.JavaPlugin) {
-    private val cache = ConcurrentHashMap<String, JsonObject>()
+internal class MessageCatalog(private val plugin: JavaPlugin) {
     private val mini = MiniMessage.miniMessage()
     private val legacy = LegacyComponentSerializer.legacyAmpersand()
-    private val legacyCodePattern = Regex("(?i)&[0-9A-FK-OR]")
-    private val legacyTags = mapOf(
-        '0' to "<black>", '1' to "<dark_blue>", '2' to "<dark_green>", '3' to "<dark_aqua>",
-        '4' to "<dark_red>", '5' to "<dark_purple>", '6' to "<gold>", '7' to "<gray>",
-        '8' to "<dark_gray>", '9' to "<blue>", 'a' to "<green>", 'b' to "<aqua>",
-        'c' to "<red>", 'd' to "<light_purple>", 'e' to "<yellow>", 'f' to "<white>",
-        'k' to "<obfuscated>", 'l' to "<bold>", 'm' to "<strikethrough>",
-        'n' to "<underlined>", 'o' to "<italic>", 'r' to "<reset>"
-    )
-    private fun deserialize(message: String): Component {
-        if (!message.contains('<')) return legacy.deserialize(message)
-        val mixed = legacyCodePattern.replace(message) { match ->
-            legacyTags[match.value.last().lowercaseChar()] ?: match.value
-        }
-        return mini.deserialize(mixed)
-    }
-    private val prefix by lazy { org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(File(plugin.dataFolder, "command.yml")).getString("prefix") ?: "<b><gradient:#E7B0B0:#BA4242>[ OnAir ]</gradient></b> " }
-
-    private fun findNode(root: JsonObject, key: String): com.google.gson.JsonElement? {
-        root.get(key)?.let { return it }
-        return key.split('.').fold(root as com.google.gson.JsonElement?) { node, part ->
-            node?.takeIf { it.isJsonObject }?.asJsonObject?.get(part)
-        }
+    private val prefix by lazy {
+        YamlConfiguration.loadConfiguration(File(plugin.dataFolder, "command.yml"))
+            .getString("prefix")
+            ?: "<b><gradient:#E7B0B0:#BA4242>[ OnAir ]</gradient></b> "
     }
 
-    private fun languageRoot(): JsonObject {
-        val language = plugin.config.getString("language", "ko") ?: "ko"
-        val selected = File(plugin.dataFolder, "lang/$language.json")
-            .takeIf { it.isFile }
-            ?: File(plugin.dataFolder, "lang/ko.json")
-        return cache.computeIfAbsent(selected.absolutePath) {
-            if (!selected.isFile) JsonObject() else runCatching {
-                JsonParser.parseString(selected.readText(Charsets.UTF_8)).asJsonObject
-            }.getOrDefault(JsonObject())
+    private lateinit var store: TranslationStore<String>
+    private lateinit var bundle: ResourceBundle
+    private lateinit var locale: Locale
+
+    fun load() {
+        close()
+
+        val language = plugin.config.getString("lang", "ko_KR")
+            ?.takeIf(String::isNotBlank)
+            ?: "ko_KR"
+        locale = Locale.forLanguageTag(language.replace('_', '-'))
+
+        bundle = runCatching {
+            ResourceBundle.getBundle("locale.Bundle", locale, UTF8ResourceBundleControl.get())
+        }.getOrElse {
+            plugin.logger.warning("언어 '$language'를 불러오지 못해 ko_KR로 대체합니다.")
+            Locale.forLanguageTag("ko-KR").also { locale = it }.let { fallback ->
+                ResourceBundle.getBundle("locale.Bundle", fallback, UTF8ResourceBundleControl.get())
+            }
+        }
+
+        store = TranslationStore.messageFormat(Key.key("astar:onair"))
+        store.registerAll(locale, bundle, false)
+        check(GlobalTranslator.translator().addSource(store)) {
+            "OnAir 번역 리소스를 등록하지 못했습니다."
         }
     }
 
     fun component(key: String, values: Map<String, String> = emptyMap()): Component {
-        val root = languageRoot()
-        var message = findNode(root, key)?.takeIf { it.isJsonPrimitive }?.asString ?: key
-        values.forEach { (name, value) -> message = message.replace("{$name}", value) }
-        message = message.replace("{plugin}", plugin.name)
-        return runCatching { deserialize(message) }.getOrElse { Component.text(message) }
+        if (!::store.isInitialized || !bundle.containsKey(key)) return Component.text(key)
+
+        val arguments = values.values.map(Component::text).toTypedArray()
+        val translated = GlobalTranslator.render(Component.translatable(key, *arguments), locale)
+        return translated
     }
 
     fun send(sender: CommandSender, key: String, values: Map<String, String> = emptyMap()) {
-        val prefixComponent = runCatching { mini.deserialize(this.prefix) }.getOrDefault(Component.empty())
-        sender.sendMessage(prefixComponent.append(component(key, values)))
+        val decoration = runCatching { mini.deserialize(prefix) }.getOrDefault(Component.empty())
+        sender.sendMessage(decoration.append(component(key, values)))
     }
 
     fun sendList(sender: CommandSender, key: String, values: Map<String, String> = emptyMap()) {
-        val root = languageRoot()
-        val node = findNode(root, key)
-        val lines = node?.takeIf { it.isJsonArray }?.asJsonArray ?: run {
+        val count = bundle.getString("$key.count").toIntOrNull() ?: 0
+        if (count <= 0) {
             send(sender, key, values)
             return
         }
+
         val decoration = runCatching { mini.deserialize(prefix) }.getOrDefault(Component.empty())
-        lines.forEach { line ->
-            var message = line.asString
-            values.forEach { (name, value) -> message = message.replace("{$name}", value) }
-            message = message.replace("{plugin}", plugin.name)
-            sender.sendMessage(decoration.append(runCatching { deserialize(message) }.getOrElse { Component.text(message) }))
+        repeat(count) { index ->
+            val line = component("$key.$index", values)
+            sender.sendMessage(decoration.append(line))
         }
     }
 
     fun sendRaw(sender: CommandSender, message: String, prefixed: Boolean = true) {
-        val content = runCatching { deserialize(message) }.getOrElse { Component.text(message) }
-        val decoration = if (prefixed) runCatching { mini.deserialize(prefix) }.getOrDefault(Component.empty()) else Component.empty()
+        val content = runCatching {
+            if (message.contains('<')) mini.deserialize(message) else legacy.deserialize(message)
+        }.getOrElse { Component.text(message) }
+        val decoration = if (prefixed) {
+            runCatching { mini.deserialize(prefix) }.getOrDefault(Component.empty())
+        } else {
+            Component.empty()
+        }
         sender.sendMessage(decoration.append(content))
     }
 
     fun broadcast(message: Component) = Bukkit.broadcast(message)
-    fun invalidate() = cache.clear()
+
+    fun close() {
+        if (::store.isInitialized) {
+            GlobalTranslator.translator().removeSource(store)
+        }
+    }
 }
 
-internal class RuntimeSettings(private val plugin: org.bukkit.plugin.java.JavaPlugin) {
+internal class RuntimeSettings(private val plugin: JavaPlugin) {
     val debug get() = plugin.config.getBoolean("debug", false)
     private val configuredPlatforms by lazy {
         plugin.config.getStringList("platforms").mapNotNull(StreamingPlatform::parse).toSet()
