@@ -3,7 +3,8 @@ package kr.astar.onair.runtime
 import kr.astar.onair.runtime.skript.SkriptBridge
 
 import net.kyori.adventure.text.minimessage.MiniMessage
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.title.Title
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -273,7 +274,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             val payload = StreamMessage(ownerId, platform, nickname, content)
             val preference = players.preferences(ownerId)
             if (preference.chatEnabled) {
-                val formatted = formatLegacy(settings.chatFormat, settings, platform, identity?.displayName.orEmpty(), payload.nickname, content)
+                val formatted = formatMessage(settings.chatFormat, settings, platform, identity?.displayName.orEmpty(), payload.nickname, content)
                 deliver(player, preference.audience, formatted)
             }
             Bukkit.getPluginManager().callEvent(StreamChatEvent(player, payload))
@@ -288,9 +289,9 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             val payload = StreamDonation(ownerId, platform, resolvedName, content, amount)
             val preference = players.preferences(ownerId)
             if (preference.donationEnabled) {
-                val formatted = formatLegacy(settings.donationFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)
+                val formatted = formatMessage(settings.donationFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)
                 if (settings.donationTitleEnabled) {
-                    player.sendTitle("", formatLegacy(settings.donationTitleFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount))
+                    player.showTitle(Title.title(Component.empty(), formatMessage(settings.donationTitleFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)))
                 }
                 deliver(player, preference.audience, formatted)
                 executeDonationCommand(player, payload)
@@ -316,8 +317,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         }
     }
 
-    private fun deliver(player: Player, audience: NotificationAudience, text: String) {
-        val component = LegacyComponentSerializer.legacyAmpersand().deserialize(text)
+    private fun deliver(player: Player, audience: NotificationAudience, component: Component) {
         if (audience == NotificationAudience.SERVER) Bukkit.broadcast(component) else player.sendMessage(component)
     }
 
