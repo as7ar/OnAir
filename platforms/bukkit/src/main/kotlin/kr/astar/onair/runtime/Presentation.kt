@@ -184,10 +184,11 @@ internal fun formatMessage(
     platformLabel: String? = null
 ): Component {
     val mini = MiniMessage.miniMessage()
-    val formatted = template.replace(
-        Regex("""\{(?!ch\}|plat\}|nick\}|msg\}|paid\})[^}]*\}|:[^:]+:"""),
-        "{emoticon}"
-    )
+    val formatted = template
+        .replace(Regex("""\{(ch|plat|nick|msg|paid)\}""")) { match ->
+            "<${match.groupValues[1]}>"
+        }
+        .replace(Regex("""\{(?!ch\}|plat\}|nick\}|msg\}|paid\})[^}]*\}|:[^:]+:"""), "<emoticon>")
 
     return mini.deserialize(
         formatted,
