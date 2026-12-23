@@ -3,7 +3,7 @@ package kr.astar.onair.runtime
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.MiniMessage
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.translation.GlobalTranslator
 import net.kyori.adventure.translation.TranslationStore
 import org.bukkit.Bukkit
@@ -17,7 +17,6 @@ import java.util.ResourceBundle
 
 internal class MessageCatalog(private val plugin: JavaPlugin) {
     private val mini = MiniMessage.miniMessage()
-    private val legacy = LegacyComponentSerializer.legacyAmpersand()
     private val prefix by lazy {
         YamlConfiguration.loadConfiguration(File(plugin.dataFolder, "command.yml"))
             .getString("prefix")
@@ -109,9 +108,8 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
     }
 
     fun sendRaw(sender: CommandSender, message: String, prefixed: Boolean = true) {
-        val content = runCatching {
-            if (message.contains('<')) mini.deserialize(message) else legacy.deserialize(message)
-        }.getOrElse { Component.text(message) }
+        val content = runCatching { mini.deserialize(message) }
+            .getOrElse { Component.text(message) }
         val decoration = if (prefixed) {
             runCatching { mini.deserialize(prefix) }.getOrDefault(Component.empty())
         } else {
@@ -136,12 +134,15 @@ internal class RuntimeSettings(private val plugin: JavaPlugin) {
     }
     fun isPlatformEnabled(platform: StreamingPlatform): Boolean =
         configuredPlatforms.isEmpty() || platform in configuredPlatforms
-    val chatFormat get() = plugin.config.getString("채팅.형식") ?: "&l[ &a{ch}&f ] &r{nick}: {msg} &7- &r[ {plat} ]"
-    val donationFormat get() = plugin.config.getString("후원.형식") ?: "&l[ &a{ch}&f ] &e{paid}원 > &f{nick}: {msg}"
-    val donationTitleFormat get() = plugin.config.getString("후원.타이틀형식") ?: "&e{paid}&f원 후원!"
+    val chatFormat get() = plugin.config.getString("채팅.형식")
+        ?: "<bold>[</bold> <green>{ch}</green><white> ]</white> {nick}: {msg} <gray>-</gray> [ {plat} ]"
+    val donationFormat get() = plugin.config.getString("후원.형식")
+        ?: "<bold>[</bold> <green>{ch}</green><white> ]</white> <yellow>{paid}원</yellow> <gray>></gray> <white>{nick}</white> <light_purple>::</light_purple> <aqua>{msg}</aqua> <gray>-</gray> <bold><gold>[ 후원 ]</gold></bold>"
+    val donationTitleFormat get() = plugin.config.getString("후원.타이틀형식")
+        ?: "<yellow>{paid}</yellow><white>원 후원!</white>"
     val donationTitleEnabled get() = plugin.config.getBoolean("후원.타이틀표시", true)
     val anonymousName get() = plugin.config.getString("채팅.익명") ?: "(익명)"
-    val emoticon get() = plugin.config.getString("채팅.이모티콘") ?: "&7(이모티콘)&f"
+    val emoticon get() = plugin.config.getString("채팅.이모티콘") ?: "<gray>(이모티콘)</gray><white>"
     val coloredPlatforms get() = plugin.config.getBoolean("플렛폼.채색", false)
     val englishPlatforms get() = plugin.config.getBoolean("플렛폼.영어", false)
     val soopBalloonAsWon get() = plugin.config.getBoolean("soop.donation-balloon", false)
@@ -158,32 +159,43 @@ internal class RuntimeSettings(private val plugin: JavaPlugin) {
         val name = if (englishPlatforms) platform.englishName else platform.koreanName
         if (!coloredPlatforms) return name
         val color = when (platform) {
-            StreamingPlatform.CHZZK -> "&a"
-            StreamingPlatform.YOUTUBE -> "&c"
-            StreamingPlatform.TOONATION -> "&b"
-            StreamingPlatform.SOOP -> "&9"
-            StreamingPlatform.TWITCH -> "&d"
-            StreamingPlatform.WEFLAB -> "&9"
+            StreamingPlatform.CHZZK -> "green"
+            StreamingPlatform.YOUTUBE -> "red"
+            StreamingPlatform.TOONATION -> "aqua"
+            StreamingPlatform.SOOP -> "blue"
+            StreamingPlatform.TWITCH -> "light_purple"
+            StreamingPlatform.WEFLAB -> "blue"
         }
-        return "$color$name&r"
+        return "<$color>$name</$color>"
     }
 
     fun donationCommand(amount: Double): String? =
         plugin.config.getString("후원이벤트.${amount.toInt()}")
 }
 
-internal fun formatLegacy(
+internal fun formatMessage(
     template: String,
     settings: RuntimeSettings,
     platform: StreamingPlatform,
     channel: String,
     nickname: String?,
     content: String?,
-    amount: Double? = null
-): String = template
-    .replace("{ch}", channel.ifBlank { "UNKNOWN" })
-    .replace("{plat}", settings.platformName(platform))
-    .replace("{nick}", nickname ?: settings.anonymousName)
-    .replace("{msg}", content.orEmpty())
-    .replace("{paid}", amount?.toString()?.removeSuffix(".0").orEmpty())
-    .replace(Regex("\\{[^}]*}|:[^:]+:"), settings.emoticon)
+    amount: Double? = null,
+    platformLabel: String? = null
+): Component {
+    val mini = MiniMessage.miniMessage()
+    val formatted = template.replace(
+        Regex("""\\{(?!ch\\}|plat\\}|nick\\}|msg\\}|paid\\})[^}]*\\}|:[^:]+:"""),
+        "{emoticon}"
+    )
+
+    return mini.deserialize(
+        formatted,
+        Placeholder.unparsed("ch", channel.ifBlank { "UNKNOWN" }),
+        Placeholder.component("plat", mini.deserialize(platformLabel ?: settings.platformName(platform))),
+        Placeholder.unparsed("nick", nickname ?: settings.anonymousName),
+        Placeholder.unparsed("msg", content.orEmpty()),
+        Placeholder.unparsed("paid", amount?.toString()?.removeSuffix(".0").orEmpty()),
+        Placeholder.component("emoticon", mini.deserialize(settings.emoticon))
+    )
+}
