@@ -28,6 +28,11 @@ object OnAirClient : ClientModInitializer {
     private var backgroundOpacity = 55
     private var backgroundColor = 0x000000
 
+    private fun addEntry(message: Component, title: Component?) {
+        entries.addLast(Entry(message, title, System.currentTimeMillis()))
+        while (entries.size > 100) entries.removeFirst()
+    }
+
     override fun onInitializeClient() {
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC)
         PayloadTypeRegistry.serverboundPlay().register(HudPayload.TYPE, HudPayload.CODEC)
@@ -53,8 +58,11 @@ object OnAirClient : ClientModInitializer {
                             val message = parseLegacy(input.readUTF())
                             val titleText = input.readUTF()
                             val title = titleText.takeIf(String::isNotEmpty)?.let(::parseLegacy)
-                            entries.addLast(Entry(message, title, System.currentTimeMillis()))
-                            while (entries.size > 100) entries.removeFirst()
+                            addEntry(message, title)
+                        }
+                        4 -> {
+                            val message = parseLegacy(input.readUTF())
+                            addEntry(message, null)
                         }
                     }
                 }

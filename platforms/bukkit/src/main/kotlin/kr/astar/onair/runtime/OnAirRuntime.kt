@@ -279,7 +279,8 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             val preference = players.preferences(ownerId)
             if (preference.chatEnabled) {
                 val formatted = formatMessage(settings.chatFormat, settings, platform, identity?.displayName.orEmpty(), payload.nickname, content)
-                deliver(player, preference.audience, formatted)
+                val hudRecipients = clientHud.sendChat(player, preference.audience, formatted)
+                deliver(player, preference.audience, formatted, hudRecipients)
             }
             Bukkit.getPluginManager().callEvent(StreamChatEvent(player, payload))
         }
@@ -298,8 +299,8 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
                     formatMessage(settings.donationTitleFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)
                 } else null
                 if (title != null) player.showTitle(Title.title(Component.empty(), title))
-                deliver(player, preference.audience, formatted)
-                clientHud.sendDonation(player, preference.audience, formatted, title)
+                val hudRecipients = clientHud.sendDonation(player, preference.audience, formatted, title)
+                deliver(player, preference.audience, formatted, hudRecipients)
                 executeDonationCommand(player, payload)
             }
             Bukkit.getPluginManager().callEvent(StreamDonationEvent(player, payload))
@@ -323,8 +324,14 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         }
     }
 
-    private fun deliver(player: Player, audience: NotificationAudience, component: Component) {
-        if (audience == NotificationAudience.SERVER) Bukkit.broadcast(component) else player.sendMessage(component)
+    private fun deliver(
+        player: Player,
+        audience: NotificationAudience,
+        component: Component,
+        excluded: Set<UUID> = emptySet()
+    ) {
+        val recipients = if (audience == NotificationAudience.SERVER) Bukkit.getOnlinePlayers() else listOf(player)
+        recipients.filterNot { it.uniqueId in excluded }.forEach { it.sendMessage(component) }
     }
 
     private fun dispatch(ownerId: UUID, action: (Player) -> Unit) {

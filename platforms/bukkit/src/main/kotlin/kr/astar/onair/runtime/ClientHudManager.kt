@@ -41,17 +41,34 @@ internal class ClientHudManager(private val plugin: JavaPlugin) : PluginMessageL
         clients.remove(event.player.uniqueId)
     }
 
-    fun sendDonation(player: Player, audience: NotificationAudience, message: Component, title: Component?) {
-        val recipients = if (audience == NotificationAudience.SERVER) Bukkit.getOnlinePlayers() else listOf(player)
-        val packet = packet(DONATION) {
+    fun sendChat(player: Player, audience: NotificationAudience, message: Component): Set<UUID> =
+        sendToAudience(player, audience, CHAT) {
+            writeUTF(legacy.serialize(message).take(MAX_TEXT))
+        }
+
+    fun sendDonation(player: Player, audience: NotificationAudience, message: Component, title: Component?): Set<UUID> =
+        sendToAudience(player, audience, DONATION) {
             writeUTF(legacy.serialize(message).take(MAX_TEXT))
             writeUTF(title?.let(legacy::serialize)?.take(MAX_TEXT).orEmpty())
         }
+
+    private fun sendToAudience(
+        player: Player,
+        audience: NotificationAudience,
+        type: Int,
+        write: DataOutputStream.() -> Unit
+    ): Set<UUID> {
+        if (!plugin.config.getBoolean("클라이언트 HUD.활성화", true)) return emptySet()
+        val recipients = if (audience == NotificationAudience.SERVER) Bukkit.getOnlinePlayers() else listOf(player)
+        val packet = packet(type, write)
+        val delivered = mutableSetOf<UUID>()
         recipients.filter { it.uniqueId in clients }.forEach { recipient ->
             sendSettings(recipient)
             runCatching { recipient.sendPluginMessage(plugin, CHANNEL, packet) }
+                .onSuccess { delivered.add(recipient.uniqueId) }
                 .onFailure { plugin.logger.fine("클라이언트 HUD 전송 실패: ${it.message}") }
         }
+        return delivered
     }
 
     private fun sendSettings(player: Player) {
@@ -85,6 +102,7 @@ internal class ClientHudManager(private val plugin: JavaPlugin) : PluginMessageL
         private const val HELLO = 1
         private const val SETTINGS = 2
         private const val DONATION = 3
+        private const val CHAT = 4
         private const val MAX_TEXT = 16_000
         private const val DEFAULT_BACKGROUND = 0x000000
     }
