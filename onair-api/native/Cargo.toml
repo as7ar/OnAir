@@ -12,6 +12,7 @@ tokio-tungstenite = { version = "0.27", features = ["rustls-tls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 futures-util = { version = "0.3", features = ["sink"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+streaming-rs = { version = "0.1", features = ["soop", "toonation", "weflab", "twitch", "youtube"] }
 serde_json = "1"
 regex = "1"
 

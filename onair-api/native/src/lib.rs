@@ -1,8 +1,7 @@
 mod cime;
 mod net;
-mod soop;
+mod streaming;
 mod toonation;
-mod twitch;
 mod weflab;
 mod youtube;
 
@@ -71,11 +70,11 @@ pub unsafe extern "C" fn oa_open(config: *const c_char) -> u64 {
         let (sender, receiver) = channel();
         let events = net::Events(sender);
         let task = match config["kind"].as_str() {
-            Some("soop") => handle.spawn(soop::run(config, events)),
-            Some("toonation") => handle.spawn(toonation::run(config, events)),
-            Some("weflab") => handle.spawn(weflab::run(config, events)),
-            Some("twitch") => handle.spawn(twitch::run(config, events)),
-            Some("youtube") => handle.spawn(youtube::run(config, events)),
+            Some("soop") => handle.spawn(streaming::soop(config, events)),
+            Some("toonation") => handle.spawn(streaming::toonation(config, events)),
+            Some("weflab") => handle.spawn(streaming::weflab(config, events)),
+            Some("twitch") => handle.spawn(streaming::twitch(config, events)),
+            Some("youtube") => handle.spawn(streaming::youtube(config, events)),
             Some("cime") => handle.spawn(cime::run(config, events)),
             _ => return 0,
         };
@@ -117,13 +116,13 @@ pub unsafe extern "C" fn oa_call(config: *const c_char) -> *mut c_char {
         let (sender, receiver) = channel();
         handle.spawn(async move {
             let result = match config["kind"].as_str() {
-                Some("soop_live") => soop::live(&config).await,
+                Some("soop_live") => streaming::soop_live(&config).await,
                 Some("toonation_payload") => toonation::payload(&config).await,
                 Some("toonation_streamer") => toonation::streamer(&config).await,
                 Some("weflab_login") => weflab::login(&config).await,
-                Some("twitch_info") => twitch::info(&config).await,
+                Some("twitch_info") => streaming::twitch_info(&config).await,
                 Some("youtube_prepare") => youtube::prepare(&config).await,
-                Some("youtube_channel") => youtube::channel(&config).await,
+                Some("youtube_channel") => streaming::youtube_channel(&config).await,
                 _ => Err("unknown request".to_string()),
             };
             let _ = sender.send(result);
