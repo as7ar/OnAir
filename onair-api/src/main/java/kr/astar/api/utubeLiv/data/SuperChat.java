@@ -1,40 +1,43 @@
 package kr.astar.api.utubeLiv.data;
 
-import com.google.api.services.youtube.model.LiveChatMessage;
-
 public class SuperChat {
-    private final String author;
+    private final Author author;
     private final String amount;
+    private final String currency;
     private final String message;
-    private final String timestamp;
-    private final LiveChatMessage liveChatMessage;
     private final String videoId;
+    private final String timestamp;
 
-    public SuperChat(String author, String amount, String message, String videoId, String timestamp, LiveChatMessage liveChatMessage) {
+    public SuperChat(Author author, String amount, String currency, String message, String videoId, String timestamp) {
+        this.author = author;
         this.amount = amount;
+        this.currency = currency;
         this.message = message;
+        this.videoId = videoId;
         this.timestamp = timestamp;
-        this.liveChatMessage = liveChatMessage;
-        this.videoId=videoId;
-        this.author=author;
     }
+
     public String getAmount() {
         return amount;
+    }
+
+    public String getCurrency() {
+        return currency;
     }
 
     public String getMessage() {
         return message;
     }
 
-    public String getTimestamp() {
-        return timestamp;
-    }
-
     public String getVideoId() {
         return videoId;
     }
 
+    public String getTimestamp() {
+        return timestamp;
+    }
+
     public Author author() {
-        return new Author(author, liveChatMessage);
+        return author;
     }
 }

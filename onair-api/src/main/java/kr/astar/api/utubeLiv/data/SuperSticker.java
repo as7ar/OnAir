@@ -1,22 +1,18 @@
 package kr.astar.api.utubeLiv.data;
 
-import com.google.api.services.youtube.model.LiveChatMessage;
-
 public class SuperSticker {
-    private final String author;
+    private final Author author;
     private final String amount;
-    private final String stickerID;
-    private final String timestamp;
-    private final LiveChatMessage liveChatMessage;
+    private final String stickerId;
     private final String videoId;
+    private final String timestamp;
 
-    public SuperSticker(String author, String amount, String content, String videoId, String timestamp, LiveChatMessage liveChatMessage) {
+    public SuperSticker(Author author, String amount, String stickerId, String videoId, String timestamp) {
+        this.author = author;
         this.amount = amount;
-        this.stickerID = content;
+        this.stickerId = stickerId;
+        this.videoId = videoId;
         this.timestamp = timestamp;
-        this.liveChatMessage = liveChatMessage;
-        this.videoId=videoId;
-        this.author=author;
     }
 
     public String getAmount() {
@@ -24,18 +20,18 @@ public class SuperSticker {
     }
 
     public String getStickerID() {
-        return stickerID;
-    }
-
-    public String getTimestamp() {
-        return timestamp;
+        return stickerId;
     }
 
     public String getVideoId() {
         return videoId;
     }
 
+    public String getTimestamp() {
+        return timestamp;
+    }
+
     public Author author() {
-        return new Author(author, liveChatMessage);
+        return author;
     }
 }

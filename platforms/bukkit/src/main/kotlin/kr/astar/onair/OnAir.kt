@@ -13,5 +13,6 @@ class OnAir : JavaPlugin() {
 
     override fun onDisable() {
         if (::runtime.isInitialized) runtime.stop()
+        kr.astar.api.core.NativeRuntime.shutdown()
     }
 }

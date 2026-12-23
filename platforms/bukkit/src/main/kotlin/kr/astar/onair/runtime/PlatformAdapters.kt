@@ -1,6 +1,5 @@
 package kr.astar.onair.runtime
 
-import com.github.twitch4j.pubsub.domain.ChannelBitsData
 import io.github.mrjimin.chzzk4k.Chzzk
 import io.github.mrjimin.chzzk4k.chat.socket.ChatEvent
 import io.github.mrjimin.chzzk4k.chat.socket.chatSocket
@@ -22,6 +21,7 @@ import kr.astar.api.toonLiv.ToonationBuilder
 import kr.astar.api.toonLiv.data.Donation as ToonationDonation
 import kr.astar.api.toonLiv.listener.ToonationEventListener
 import kr.astar.api.twitchLiv.TwitchBuilder
+import kr.astar.api.twitchLiv.data.Bits
 import kr.astar.api.twitchLiv.data.Chat as TwitchChat
 import kr.astar.api.twitchLiv.listener.TwitchEventListener
 import kr.astar.api.utubeLiv.YouTubeBuilder
@@ -150,15 +150,11 @@ internal class TwitchAdapter(private val token: String) : PlatformAdapter {
         require(token.isNotBlank()) { "트위치 인증 토큰이 설정되지 않았습니다." }
         val listener = object : TwitchEventListener {
             override fun onChat(chat: TwitchChat) {
-                sink.chat(playerId, platform, reflectText(chat.user(), "getName", "getLogin"), runCatching { chat.reply() }.getOrNull()?.let { reflectText(it, "getMessage", "getText") })
+                sink.chat(playerId, platform, chat.displayName(), chat.message())
             }
-            override fun onBitsEvent(data: ChannelBitsData) {
-                sink.donation(
-                    playerId, platform,
-                    reflectText(data, "getUserName", "getUserLogin"),
-                    reflectText(data, "getChatMessage", "getMessage"),
-                    reflectNumber(data, "getBitsUsed", "getBits").toDouble()
-                )
+
+            override fun onBitsEvent(bits: Bits) {
+                sink.donation(playerId, platform, bits.userName(), bits.message(), bits.bits().toDouble())
             }
         }
         val client = TwitchBuilder().apply {
@@ -218,14 +214,3 @@ internal class WeflabAdapter : PlatformAdapter {
 
 private fun String.toDonationAmount(): Double? =
     replace(",", "").replace(Regex("[^0-9.\\-]"), "").toDoubleOrNull()
-
-private fun reflectText(target: Any, vararg names: String): String? =
-    names.firstNotNullOfOrNull { name ->
-        runCatching { target.javaClass.methods.first { it.name == name && it.parameterCount == 0 }.invoke(target)?.toString() }
-            .getOrNull()?.takeIf(String::isNotBlank)
-    }
-
-private fun reflectNumber(target: Any, vararg names: String): Number =
-    names.firstNotNullOfOrNull { name ->
-        runCatching { target.javaClass.methods.first { it.name == name && it.parameterCount == 0 }.invoke(target) as? Number }.getOrNull()
-    } ?: 0

@@ -9,6 +9,7 @@ version = rootProject.version
 dependencies {
     implementation(project(":onair-api"))
     implementation(project(":common"))
+    compileOnly(libs.gson)
 
     compileOnly(libs.paper.api)
     compileOnly(libs.anvilgui)
@@ -34,7 +35,7 @@ tasks.shadowJar {
     dependencies {
         include(project(":onair-api"))
         include(project(":common"))
-        include(dependency("com.github.as7ar:cime4j:.*"))
+        include(dependency("io.github.fassionfruit:core:.*"))
     }
 }
 

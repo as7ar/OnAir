@@ -119,3 +119,6 @@ runs/
 !gradle-wrapper.jar
 !libs/**.jar
 !libs/*.jar
+### Rust ###
+onair-api/native/target/
+onair-api/natives/

@@ -1,219 +1,76 @@
 package kr.astar.api.weflabLiv;
 
-import com.google.gson.Gson;
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import kr.astar.api.core.NativeRuntime;
+import kr.astar.api.core.NativeSession;
 import kr.astar.api.weflabLiv.data.alert.Donation;
 import kr.astar.api.weflabLiv.data.alert.DonationData;
 import kr.astar.api.weflabLiv.data.alert.PlatformData;
 import kr.astar.api.weflabLiv.data.alert.User;
 import kr.astar.api.weflabLiv.data.streamer.StreamerData;
 import kr.astar.api.weflabLiv.listener.WeflabListener;
-import okhttp3.*;
-import org.jetbrains.annotations.Nullable;
-import org.jsoup.Jsoup;
-import org.jsoup.nodes.Document;
-import org.jsoup.nodes.Element;
-import org.jsoup.select.Elements;
-import org.jspecify.annotations.NonNull;
 
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
-public class Weflab extends WebSocketListener {
-    private final String key;
+public class Weflab {
     private final List<WeflabListener> listeners;
+    private final StreamerData streamerData;
+    private final NativeSession session;
 
-    private String idx;
-
-    private WebSocket socket;
-    private boolean closed=true;
-
-    private StreamerData streamerData;
-
-    public Weflab(WeflabBuilder weflabBuilder) {
-        this.key = weflabBuilder.getKey();
-        this.listeners= weflabBuilder.getListeners();
-
-        try {
-            Document document= Jsoup
-                    .connect("https://weflab.com/page/"+ key)
-                    .userAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0")
-                    .ignoreHttpErrors(true)
-                    .ignoreContentType(true)
-                    .cookies(Map.of())
-                    .get();
-
-            Elements element = document.getElementsByTag("script");
-            String script = element.stream()
-                    .filter(e->
-                            !e.hasAttr("src")
-                            && e.data().contains("loginData = {")
-                    )
-                    .map(Element::toString)
-                    .collect(Collectors.joining());
-
-            JsonObject loginDataJson= parseLoginData(script);
-
-//            System.out.println(loginDataJson.toString());
-
-            String idx1 = loginDataJson.get("idx").getAsString();
-            String streamerName= loginDataJson.get("user").getAsJsonObject().get("name").getAsString();
-            String streamerEmail= loginDataJson.get("user").getAsJsonObject().get("email").getAsString();
-
-            if (idx1==null) throw new Exception("Idx not found");
-            this.idx = idx1;
-
-            this.streamerData= new StreamerData(
-                    loginDataJson.get("login_type").getAsString(),
-                    idx1,
-                    loginDataJson.get("userid").getAsString(),
-                    streamerName, streamerEmail,
-                    loginDataJson.get("mobile").getAsBoolean(),
-                    loginDataJson.get("ios").getAsBoolean()
-            );
-
-            OkHttpClient client=new OkHttpClient().newBuilder()
-                    .pingInterval(12, TimeUnit.SECONDS)
-                    .connectTimeout(30, TimeUnit.SECONDS)
-                    .writeTimeout(30, TimeUnit.SECONDS)
-                    .readTimeout(0, TimeUnit.MILLISECONDS)
-                    .build();
-            Request request=new Request.Builder()
-                    .url(
-                            "wss://ssmain.weflab.com/socket.io/?idx=" + idx
-                                    + "&type=page&page="
-                                    + "chat"
-                                    + "&EIO=4&transport=websocket"
-                    )
-                    .build();
-            socket = client.newWebSocket(request, this);
-            socket.send("40");
-
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+    public Weflab(WeflabBuilder builder) {
+        this.listeners = List.copyOf(builder.getListeners());
+        JsonObject request = new JsonObject();
+        request.addProperty("kind", "weflab_login");
+        request.addProperty("key", builder.getKey());
+        JsonObject data = NativeRuntime.call(request).getAsJsonObject();
+        this.streamerData = new StreamerData(
+                text(data, "loginType"),
+                text(data, "idx"),
+                text(data, "userid"),
+                text(data, "name"),
+                text(data, "email"),
+                data.get("mobile").getAsBoolean(),
+                data.get("ios").getAsBoolean()
+        );
+        JsonObject config = new JsonObject();
+        config.addProperty("kind", "weflab");
+        config.addProperty("key", builder.getKey());
+        this.session = NativeRuntime.open(config, this::dispatch);
     }
 
-    private JsonObject parseLoginData(String script) {
-        Pattern p = Pattern.compile("loginData\\s*=\\s*(\\{.*?})\\s*;", Pattern.DOTALL);
-        Matcher m = p.matcher(script);
-
-        if (!m.find())
-            throw new IllegalStateException("loginData not found");
-
-        String json = m.group(1);
-//        System.out.println(json);
-        return new Gson().fromJson(json, JsonObject.class);
+    private static String text(JsonObject object, String name) {
+        return object.get(name).getAsString();
     }
 
-    @Override
-    public void onOpen(@NonNull WebSocket webSocket, @NonNull Response response) {
-        for (WeflabListener listener: listeners)
-            listener.onConnect(response);
-    }
-
-    @Override
-    public void onMessage(@NonNull WebSocket webSocket, @NonNull String text) {
-        if (text.equals("2")) { // Websocket Client Ping for checking Connected
-            webSocket.send("3");
-            return;
-        }
-
-        if (text.startsWith("40")) { // Websocket Register
-            // text: 40{"sid":"RKvSWkbKA8timc0JCl4G"}
-            webSocket.send("42[\"msg\",{\"type\":\"join\",\"page\":\"page\",\"idx\":\""
-                    + this.idx + "\",\"pageid\":\"chat\",\"preset\":\"0\"}]");
-            return;
-        }
-
-        if (text.startsWith("42")) {
-            // text
-            String rawJson = text.startsWith("42")
-                    ? text.substring(2)
-                    : text;
-            try {
-                JsonArray json = JsonParser.parseString(rawJson).getAsJsonArray();
-                String receive = json.get(0).getAsString();
-                JsonObject receiveData = json.get(1).getAsJsonObject();
-
-                if (Objects.equals(receive, "pong")) {
-                    String platform= receiveData.get("platform").getAsString();
-                    return;
-                }
-
-                if (Objects.equals(receive, "msg")) {
-                    String type= receiveData.get("type").getAsString(); // test_donation
-                    JsonObject data= receiveData.get("data").getAsJsonObject();
-                    boolean isTestDonation= Objects.equals(type, "test_donation");
-
-                    String page= receiveData.get("page").getAsString();
-                    String idx= receiveData.get("idx").getAsString();
-                    String pageid= receiveData.get("pageid").getAsString();
-                    String preset= receiveData.get("preset").getAsString();
-
-                    DonationData donationData= new DonationData(
-                            page, idx,
-                            pageid, preset
-                    );
-
-                    Donation donation= new Donation(
-                            new User(
-                                    data.get("uname").getAsString(),
-                                    data.get("uid").getAsString()
-                            ),
-                            data.get("msg").getAsString(),
-                            data.get("value").getAsLong(),
-                            isTestDonation,
-                            data.get("time").getAsLong(),
-                            donationData,
-                            new PlatformData(
-                                    data.get("platform").getAsString(),
-                                    data.get("type").getAsString()
-                            )
-                    );
-
-                    for (WeflabListener listener: listeners)
-                        listener.onDonation(donation);
-
-                }
-            } catch (Exception e) {
-                e.printStackTrace();
+    private void dispatch(JsonObject event) {
+        switch (event.get("type").getAsString()) {
+            case "open" -> listeners.forEach(WeflabListener::onConnect);
+            case "error" -> {
+                RuntimeException error = new RuntimeException(text(event, "message"));
+                listeners.forEach(listener -> listener.onFail(error));
+            }
+            case "donation" -> {
+                Donation donation = new Donation(
+                        new User(text(event, "nickname"), text(event, "uid")),
+                        text(event, "message"),
+                        event.get("amount").getAsLong(),
+                        event.get("test").getAsBoolean(),
+                        event.get("time").getAsLong(),
+                        new DonationData(text(event, "page"), text(event, "idx"), text(event, "pageid"), text(event, "preset")),
+                        new PlatformData(text(event, "platform"), text(event, "donationType"))
+                );
+                listeners.forEach(listener -> listener.onDonation(donation));
+            }
+            default -> {
             }
         }
     }
 
     public boolean close() {
-        try {
-            if (socket != null) {
-                socket.close(1000, "Client closing");
-                socket = null;
-            }
-            closed=true;
-        } catch (Exception ignored) {
-            return false;
-        }
+        if (session.isClosed()) return true;
+        session.close();
+        listeners.forEach(listener -> listener.onDisconnect(1000, "Client closing"));
         return true;
-    }
-
-    @Override
-    public void onClosing(WebSocket webSocket, int code, String reason) {
-        for (WeflabListener listener: listeners)
-            listener.onDisconnect(code, reason);
-    }
-
-    @Override
-    public void onFailure(WebSocket webSocket, Throwable t, @Nullable Response response) {
-        if (closed) return;
-        webSocket.close(1000, "Error occurred");
-        for (WeflabListener listener: listeners)
-            listener.onFail(t, response);
     }
 
     public StreamerData getStreamerData() {
@@ -221,6 +78,6 @@ public class Weflab extends WebSocketListener {
     }
 
     public String getIdx() {
-        return idx;
+        return streamerData.idx();
     }
 }

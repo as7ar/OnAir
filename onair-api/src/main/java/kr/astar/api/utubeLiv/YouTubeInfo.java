@@ -1,79 +1,30 @@
 package kr.astar.api.utubeLiv;
 
-import com.google.api.client.googleapis.javanet.GoogleNetHttpTransport;
-import com.google.api.client.json.jackson2.JacksonFactory;
-import com.google.api.services.youtube.YouTube;
-import com.google.api.services.youtube.model.Channel;
-import kr.astar.api.utubeLiv.utilities.Debugger;
-
-import java.io.IOException;
-import java.security.GeneralSecurityException;
-import java.util.List;
+import com.google.gson.JsonObject;
+import kr.astar.api.core.NativeException;
+import kr.astar.api.core.NativeRuntime;
 
 public class YouTubeInfo {
     private final String channelName;
-    private final String channelSubscriptionCount;
-    private final Channel channel;
-    private static String API_KEY;
-    private final Debugger debugger=new Debugger();
+    private final String subscriptionCount;
 
-    public static YouTubeInfo from(String videoId, String api) {
+    private YouTubeInfo(String channelName, String subscriptionCount) {
+        this.channelName = channelName;
+        this.subscriptionCount = subscriptionCount;
+    }
+
+    public static YouTubeInfo from(String videoId, String apiKey) {
+        JsonObject request = new JsonObject();
+        request.addProperty("kind", "youtube_channel");
+        request.addProperty("key", apiKey);
+        request.addProperty("video", videoId);
         try {
-            YouTube youtube = new YouTube.Builder(
-                    GoogleNetHttpTransport.newTrustedTransport(),
-                    JacksonFactory.getDefaultInstance(),
-                    null
-            ).setApplicationName("YouTubeLiv").build();
-            API_KEY=api;
-
-            return new YouTubeInfo(youtube, videoId);
-        } catch (GeneralSecurityException | IOException e) {
-            e.printStackTrace();
+            JsonObject body = NativeRuntime.call(request).getAsJsonObject();
+            return new YouTubeInfo(body.get("name").getAsString(), body.get("subscribers").getAsString());
+        } catch (NativeException error) {
+            System.out.println("[YouTube] " + error.getMessage());
             return null;
         }
-    }
-
-    private YouTubeInfo(YouTube youtube, String videoId) {
-        Channel tempChannel = null;
-        String tempName = null;
-        String tempCount = null;
-
-        try {
-            debugger.log("channel info called: "+ (getChannel(youtube, videoId)!=null  ? getChannel(youtube, videoId).getSnippet().getTitle() : "UNKNOWN"));
-
-            tempChannel = getChannel(youtube, videoId);
-            if (tempChannel != null) {
-                tempName = tempChannel.getSnippet().getTitle();
-                tempCount = tempChannel.getStatistics().getSubscriberCount().toString();
-            }
-        } catch (IOException e) {
-            e.printStackTrace();
-        }
-
-        this.channel = tempChannel;
-        this.channelName = tempName;
-        this.channelSubscriptionCount = tempCount;
-    }
-
-    private Channel getChannel(YouTube youtube, String videoId) throws IOException {
-        YouTube.Videos.List videoRequest = youtube.videos()
-                .list(List.of("snippet"))
-                .setKey(API_KEY)
-                .setId(List.of(videoId));
-
-        var videoResponse = videoRequest.execute();
-        if (videoResponse.getItems() == null || videoResponse.getItems().isEmpty()) return null;
-        String channelId = videoResponse.getItems().get(0).getSnippet().getChannelId();
-
-        YouTube.Channels.List channelRequest = youtube.channels()
-                .list(List.of("snippet", "statistics"))
-                .setKey(API_KEY)
-                .setId(List.of(channelId));
-
-        var channelResponse = channelRequest.execute();
-        if (channelResponse.getItems() == null || channelResponse.getItems().isEmpty()) return null;
-
-        return channelResponse.getItems().get(0);
     }
 
     public String getChannelName() {
@@ -81,10 +32,6 @@ public class YouTubeInfo {
     }
 
     public String getSubscriptionCount() {
-        return channelSubscriptionCount;
-    }
-
-    public Channel getChannel() {
-        return channel;
+        return subscriptionCount;
     }
 }

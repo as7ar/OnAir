@@ -1,14 +1,18 @@
 package kr.astar.api.twitchLiv.listener;
 
-import com.github.twitch4j.pubsub.domain.ChannelBitsData;
-import com.github.twitch4j.pubsub.domain.ChannelPointsRedemption;
-import com.github.twitch4j.pubsub.domain.SubscriptionData;
+import kr.astar.api.twitchLiv.data.Bits;
 import kr.astar.api.twitchLiv.data.Chat;
+import kr.astar.api.twitchLiv.data.Redemption;
+import kr.astar.api.twitchLiv.data.Subscribe;
 
 public interface TwitchEventListener {
     default void onChat(Chat chat) {}
-    default void onBitsEvent(ChannelBitsData data) {}
-    default void onSubscribeEvent(SubscriptionData data) {}
-    default void onPointsRedemptionEvent(ChannelPointsRedemption redemption) {}
-    default void onError(Exception e) {}
+
+    default void onBitsEvent(Bits bits) {}
+
+    default void onSubscribeEvent(Subscribe subscribe) {}
+
+    default void onPointsRedemptionEvent(Redemption redemption) {}
+
+    default void onError(Exception error) {}
 }

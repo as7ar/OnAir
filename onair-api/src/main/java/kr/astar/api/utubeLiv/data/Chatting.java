@@ -1,18 +1,14 @@
 package kr.astar.api.utubeLiv.data;
 
-import com.google.api.services.youtube.model.LiveChatMessage;
-
 public class Chatting {
-    private final String author;
+    private final Author author;
     private final String message;
-    private final LiveChatMessage liveChatMessage;
     private final String videoId;
 
-    public Chatting(String author, String message, String videoId, LiveChatMessage liveChatMessage) {
+    public Chatting(Author author, String message, String videoId) {
         this.author = author;
         this.message = message;
-        this.liveChatMessage = liveChatMessage;
-        this.videoId=videoId;
+        this.videoId = videoId;
     }
 
     public String getMessage() {
@@ -24,6 +20,6 @@ public class Chatting {
     }
 
     public Author author() {
-        return new Author(author, liveChatMessage);
+        return author;
     }
 }
