@@ -7,7 +7,6 @@ group = rootProject.group
 version = rootProject.version
 
 dependencies {
-    compileOnly(libs.spigot.api)
     compileOnly(libs.paper.api)
 
     implementation(project(":API"))

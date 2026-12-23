@@ -15,6 +15,6 @@ object VelocityManager {
             baos.toByteArray()
         }
 
-        player?.sendPluginMessage(OnAir.plugin, CHANNEL, out)
+        sendPluginMessage(OnAir.plugin, CHANNEL, out)
     }
 }
