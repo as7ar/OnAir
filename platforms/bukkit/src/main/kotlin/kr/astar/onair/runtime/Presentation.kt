@@ -154,6 +154,20 @@ internal class RuntimeSettings(private val plugin: JavaPlugin) {
     val twitchToken get() = plugin.config.getString("twitch.token").orEmpty()
     val twitchClientId get() = plugin.config.getString("twitch.client.id").orEmpty()
     val twitchClientSecret get() = plugin.config.getString("twitch.client.secret").orEmpty()
+    val cimeAccessToken get() = plugin.config.getString("cime.api.accessToken").orEmpty()
+    val cimeRefreshToken get() = plugin.config.getString("cime.api.refreshToken").orEmpty()
+    val cimeClientId get() = plugin.config.getString("cime.client.id").orEmpty()
+    val cimeClientSecret get() = plugin.config.getString("cime.client.secret").orEmpty()
+
+    fun updateCimeTokens(accessToken: String, refreshToken: String) {
+        val update = Runnable {
+            plugin.config.set("cime.api.accessToken", accessToken)
+            plugin.config.set("cime.api.refreshToken", refreshToken)
+            plugin.saveConfig()
+        }
+        if (Bukkit.isPrimaryThread()) update.run()
+        else Bukkit.getScheduler().runTask(plugin, update)
+    }
 
     fun platformName(platform: StreamingPlatform): String {
         val name = if (englishPlatforms) platform.englishName else platform.koreanName
@@ -165,6 +179,7 @@ internal class RuntimeSettings(private val plugin: JavaPlugin) {
             StreamingPlatform.SOOP -> "blue"
             StreamingPlatform.TWITCH -> "light_purple"
             StreamingPlatform.WEFLAB -> "blue"
+            StreamingPlatform.CIME -> "#A855F7"
         }
         return "<$color>$name</$color>"
     }

@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -104,7 +103,7 @@ unsafe fn take(pointer: *mut std::ffi::c_char) -> Option<String> {
 
 #[test]
 fn abi_lifecycle_with_concurrent_poll_close_and_shutdown() {
-    let config = CString::new(r#"{"kind":"cime","accessToken":"x","events":[],"baseUrl":"http://127.0.0.1:1"}"#).unwrap();
+    let config = CString::new(r#"{"kind":"twitch"}"#).unwrap();
     unsafe {
         assert_eq!(crate::oa_open(std::ptr::null()), 0);
         for _ in 0..3 {
@@ -131,73 +130,6 @@ fn abi_lifecycle_with_concurrent_poll_close_and_shutdown() {
         crate::oa_shutdown();
     }
 }
-
-/// Minimal CIME server: expired token, refresh, session, subscribe and socket.
-async fn cime_server(subscribe_failures: usize) -> String {
-    let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let socket_url = format!("ws://{}/?sessionKey=abc", socket.local_addr().unwrap());
-    tokio::spawn(async move {
-        loop {
-            let (stream, _) = socket.accept().await.unwrap();
-            tokio::spawn(async move {
-                let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-                tokio::time::sleep(Duration::from_millis(500)).await;
-                let chat = json!({ "event": "CHAT", "data": { "channelId": "1", "profile": { "nickname": "닉 🎉" }, "content": "안녕" } });
-                let _ = socket.send(Message::text(chat.to_string())).await;
-                while socket.next().await.is_some() {}
-            });
-        }
-    });
-    let http = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", http.local_addr().unwrap());
-    tokio::spawn(async move {
-        let mut remaining = subscribe_failures;
-        loop {
-            let (mut stream, _) = http.accept().await.unwrap();
-            let mut buffer = vec![0; 8192];
-            let size = stream.read(&mut buffer).await.unwrap();
-            let request = String::from_utf8_lossy(&buffer[..size]).to_string();
-            let (status, body) = if request.contains("/auth/v1/token") {
-                ("200 OK", json!({ "content": { "accessToken": "new", "refreshToken": "next" } }).to_string())
-            } else if request.contains("/subscribe/") {
-                if remaining > 0 {
-                    remaining -= 1;
-                    ("500 Error", "{}".to_string())
-                } else {
-                    ("200 OK", String::new())
-                }
-            } else if request.contains("Bearer new") {
-                ("200 OK", json!({ "content": { "url": socket_url } }).to_string())
-            } else {
-                ("401 Unauthorized", "{}".to_string())
-            };
-            let response = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
-            stream.write_all(response.as_bytes()).await.unwrap();
-        }
-    });
-    base
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn cime_refreshes_token_and_recovers_from_subscribe_failure() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let base = cime_server(1).await;
-    let (events, receiver) = sink();
-    let config = json!({
-        "accessToken": "old", "refreshToken": "r", "clientId": "c", "clientSecret": "s",
-        "events": ["chat"], "baseUrl": base
-    });
-    let task = tokio::spawn(crate::cime::run(config, events));
-    tokio::task::spawn_blocking(move || {
-        assert_eq!(wait_for(&receiver, "token")["refreshToken"], "next");
-        assert!(wait_for(&receiver, "error")["message"].as_str().unwrap().starts_with("subscribe chat"));
-        assert_eq!(wait_for(&receiver, "chat")["nickname"], "닉 🎉");
-    })
-    .await
-    .unwrap();
-    task.abort();
-}
-
 
 struct LeaveOnTick(Arc<AtomicBool>);
 

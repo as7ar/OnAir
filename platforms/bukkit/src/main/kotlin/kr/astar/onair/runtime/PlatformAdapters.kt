@@ -11,6 +11,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kr.astar.api.cimeLiv.CimeBuilder
+import kr.astar.api.cimeLiv.CimeChat
+import kr.astar.api.cimeLiv.CimeDonation
+import kr.astar.api.cimeLiv.CimeEventListener
+import kr.astar.api.cimeLiv.CimeSubscription
 import kr.astar.api.soopliv.SoopBuilder
 import kr.astar.api.soopliv.data.Chat as SoopChat
 import kr.astar.api.soopliv.data.Donate as SoopDonate
@@ -41,6 +46,7 @@ internal interface PlatformAdapter {
 internal interface StreamEventSink {
     fun chat(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?)
     fun donation(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?, amount: Double)
+    fun subscription(ownerId: UUID, platform: StreamingPlatform, nickname: String?, month: Int, tier: Int, tierName: String?, content: String?)
 }
 
 internal class AdapterRegistry(adapters: Collection<PlatformAdapter>) {
@@ -209,6 +215,59 @@ internal class WeflabAdapter : PlatformAdapter {
         val client = WeflabBuilder(channelId).addListener(listener).build()
         val display = displayHint.ifBlank { client.streamerData.id }
         return ActiveSession(StreamIdentity(platform, client.idx, display)) { client.close() }
+    }
+}
+
+internal class CimeAdapter(
+    private val plugin: org.bukkit.plugin.java.JavaPlugin,
+    private val settings: RuntimeSettings
+) : PlatformAdapter {
+    override val platform = StreamingPlatform.CIME
+
+    override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
+        require(settings.cimeAccessToken.isNotBlank()) { "씨미 액세스 토큰이 설정되지 않았습니다." }
+        require(settings.cimeClientId.isNotBlank() && settings.cimeClientSecret.isNotBlank()) {
+            "씨미 Client ID와 Client Secret이 설정되지 않았습니다."
+        }
+
+        val client = CimeBuilder()
+            .setAccessToken(settings.cimeAccessToken)
+            .setRefresh(settings.cimeClientId, settings.cimeClientSecret, settings.cimeRefreshToken)
+            .addListener(object : CimeEventListener {
+                override fun onChat(chat: CimeChat) {
+                    if (chat.channelId == channelId) {
+                        sink.chat(playerId, platform, chat.nickname, chat.message)
+                    }
+                }
+
+                override fun onDonation(donation: CimeDonation) {
+                    if (donation.channelId == channelId) {
+                        sink.donation(playerId, platform, donation.nickname, donation.message, donation.amount.toDouble())
+                    }
+                }
+
+                override fun onSubscription(subscription: CimeSubscription) {
+                    if (subscription.channelId == channelId) {
+                        sink.subscription(
+                            playerId, platform, subscription.nickname, subscription.month,
+                            subscription.tier, subscription.tierName, subscription.message
+                        )
+                    }
+                }
+
+                override fun onTokenRefresh(accessToken: String, refreshToken: String) {
+                    settings.updateCimeTokens(accessToken, refreshToken)
+                }
+
+                override fun onError(error: Exception) {
+                    plugin.logger.warning("씨미 연결 오류: ${error.message}")
+                }
+            })
+            .build()
+
+        return ActiveSession(StreamIdentity(platform, channelId, displayHint.ifBlank { channelId })) {
+            client.close()
+        }
     }
 }
 

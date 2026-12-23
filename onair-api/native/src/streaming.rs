@@ -1,8 +1,9 @@
 use crate::net::{self, number, text, Events};
 use serde_json::{json, Value};
 use streaming_rs::{Connection, Event};
-use streaming_rs::{soop, toonation, weflab, twitch, youtube};
+use streaming_rs::{cime, soop, toonation, weflab, twitch, youtube};
 use std::future::Future;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const HELIX: &str = "https://api.twitch.tv/helix";
@@ -103,6 +104,80 @@ async fn forward<T: Send + 'static, C: Send + 'static>(
             Event::Disconnected { .. } => events.emit(json!({"type": "disconnected"})),
         }
     }
+}
+
+pub async fn cime(config: Value, events: Events) {
+    let tokens = Arc::new(Mutex::new((
+        text(&config["accessToken"]),
+        text(&config["refreshToken"]),
+    )));
+    let client_id = text(&config["clientId"]);
+    let client_secret = text(&config["clientSecret"]);
+    let kinds: Vec<String> = config["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::to_string)
+        .collect();
+
+    let token_state = tokens.clone();
+    let token_events = events.clone();
+    let Some(connection) = connect(&events, || {
+        let (access_token, refresh_token) = token_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let token_state = token_state.clone();
+        let token_events = token_events.clone();
+        cime::Cime::builder(access_token, refresh_token)
+            .credentials(&client_id, &client_secret)
+            .events(kinds.clone())
+            .on_tokens(move |tokens| {
+                *token_state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                    (tokens.access.clone(), tokens.refresh.clone());
+                token_events.emit(json!({
+                    "type": "token", "accessToken": tokens.access, "refreshToken": tokens.refresh
+                }));
+            })
+            .connect()
+    })
+    .await
+    else {
+        return;
+    };
+
+    forward(connection, &events, |event| match event {
+        cime::CimeEvent::Chat { channel_id, sender_id, nickname, message, time } => json!({
+            "type": "chat", "channelId": channel_id, "senderId": sender_id,
+            "nickname": nickname, "message": message, "time": time
+        }),
+        cime::CimeEvent::Donation { channel_id, sender_id, nickname, donation_type, amount, message } => json!({
+            "type": "donation", "donationType": donation_type, "channelId": channel_id,
+            "senderId": sender_id, "nickname": nickname, "amount": amount, "message": message
+        }),
+        cime::CimeEvent::Subscription { channel_id, sender_id, nickname, month, tier, tier_name, message } => json!({
+            "type": "subscribe", "channelId": channel_id, "senderId": sender_id,
+            "nickname": nickname, "month": month, "tier": tier, "tierName": tier_name, "message": message
+        }),
+        cime::CimeEvent::Drops { channel_id, campaign_id, reward_id, reward_title, count } => json!({
+            "type": "drops", "channelId": channel_id, "campaignId": campaign_id,
+            "rewardId": reward_id, "rewardTitle": reward_title, "count": count
+        }),
+        cime::CimeEvent::GoodsPurchase {
+            channel_id, sender_id, nickname, message, shop_name, item_name,
+            item_count, total_amount, currency
+        } => json!({
+            "type": "goodsPurchase", "channelId": channel_id, "senderId": sender_id,
+            "nickname": nickname, "message": message, "shopName": shop_name,
+            "itemName": item_name, "itemCount": item_count,
+            "totalAmount": total_amount, "currency": currency
+        }),
+        cime::CimeEvent::TokensRefreshed(tokens) => json!({
+            "type": "token", "accessToken": tokens.access, "refreshToken": tokens.refresh
+        }),
+    })
+    .await;
 }
 
 pub async fn soop_live(config: &Value) -> Result<Value, String> {

@@ -33,7 +33,7 @@ internal class OnAirPlaceholder(
             return runtime.connections(playerId).joinToString(",") { it.platform.name }
         }
 
-        val match = Regex("(youtube|toonation|chzzk|twitch|soop|weflab)_(id|display)", RegexOption.IGNORE_CASE)
+        val match = Regex("(youtube|toonation|chzzk|twitch|soop|weflab|cime)_(id|display)", RegexOption.IGNORE_CASE)
             .matchEntire(params) ?: return null
         val platform = StreamingPlatform.parse(match.groupValues[1]) ?: return ""
         val identity = runtime.identity(playerId, platform) ?: return ""

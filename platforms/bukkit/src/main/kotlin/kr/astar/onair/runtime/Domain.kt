@@ -15,7 +15,8 @@ enum class StreamingPlatform(val aliases: Set<String>, val koreanName: String, v
     TOONATION(setOf("toonation", "투네이션"), "투네이션", "Toonation"),
     SOOP(setOf("soop", "숲"), "숲", "SOOP"),
     TWITCH(setOf("twitch", "트위치"), "트위치", "Twitch"),
-    WEFLAB(setOf("weflab", "위플랩"), "위플랩", "Weflab");
+    WEFLAB(setOf("weflab", "위플랩"), "위플랩", "Weflab"),
+    CIME(setOf("cime", "씨미"), "씨미", "CIME");
 
     companion object {
         fun parse(value: String): StreamingPlatform? {
@@ -51,6 +52,16 @@ data class StreamDonation(
     val nickname: String?,
     val content: String?,
     val amount: Double
+)
+
+data class StreamSubscription(
+    val ownerId: UUID,
+    val platform: StreamingPlatform,
+    val nickname: String?,
+    val month: Int,
+    val tier: Int,
+    val tierName: String?,
+    val content: String?
 )
 
 class ActiveSession(
@@ -90,6 +101,14 @@ class StreamChatEvent(player: Player, val message: StreamMessage) : PlayerEvent(
 }
 
 class StreamDonationEvent(player: Player, val donation: StreamDonation) : PlayerEvent(player) {
+    override fun getHandlers() = HANDLERS
+    companion object {
+        private val HANDLERS = HandlerList()
+        @JvmStatic fun getHandlerList() = HANDLERS
+    }
+}
+
+class StreamSubscriptionEvent(player: Player, val subscription: StreamSubscription) : PlayerEvent(player) {
     override fun getHandlers() = HANDLERS
     companion object {
         private val HANDLERS = HandlerList()

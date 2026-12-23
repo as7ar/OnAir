@@ -52,6 +52,20 @@ public class Cime {
                         text(event, "tierName"), text(event, "message"));
                 listeners.forEach(listener -> listener.onSubscription(subscription));
             }
+            case "drops" -> {
+                CimeDrops drops = new CimeDrops(text(event, "channelId"), text(event, "campaignId"),
+                        text(event, "rewardId"), text(event, "rewardTitle"), event.get("count").getAsLong());
+                listeners.forEach(listener -> listener.onDrops(drops));
+            }
+            case "goodsPurchase" -> {
+                Long totalAmount = event.has("totalAmount") && !event.get("totalAmount").isJsonNull()
+                        ? event.get("totalAmount").getAsLong() : null;
+                CimeGoodsPurchase purchase = new CimeGoodsPurchase(text(event, "channelId"), text(event, "senderId"),
+                        text(event, "nickname"), text(event, "message"), text(event, "shopName"),
+                        text(event, "itemName"), event.get("itemCount").getAsLong(), totalAmount,
+                        text(event, "currency"));
+                listeners.forEach(listener -> listener.onGoodsPurchase(purchase));
+            }
             case "token" -> listeners.forEach(listener ->
                     listener.onTokenRefresh(text(event, "accessToken"), text(event, "refreshToken")));
             case "error" -> {

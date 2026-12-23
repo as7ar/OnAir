@@ -72,7 +72,7 @@ pub unsafe extern "C" fn oa_open(config: *const c_char) -> u64 {
             Some("weflab") => handle.spawn(streaming::weflab(config, events)),
             Some("twitch") => handle.spawn(streaming::twitch(config, events)),
             Some("youtube") => handle.spawn(streaming::youtube(config, events)),
-            Some("cime") => handle.spawn(cime::run(config, events)),
+            Some("cime") => handle.spawn(streaming::cime(config, events)),
             _ => return 0,
         };
         let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);

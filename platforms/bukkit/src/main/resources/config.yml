@@ -40,6 +40,7 @@ platforms:
   - 숲
   - 트위치
   - 위플랩
+  - 씨미
 
 #========================[ API ]===================================
 chzzk:
@@ -67,6 +68,14 @@ twitch:
 
 soop:
   donation-balloon: false
+
+cime:
+  client:
+    id: ''
+    secret: ''
+  api:
+    accessToken: ''
+    refreshToken: ''
 
 # ========================[ Dev ]===================================
 lang: 'ko_KR'

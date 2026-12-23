@@ -57,7 +57,8 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             ToonationAdapter(settings.debug) { channelId -> ownership.owner(StreamingPlatform.TOONATION, channelId) },
             SoopAdapter(settings.debug, settings.soopBalloonAsWon),
             TwitchAdapter(settings.twitchToken),
-            WeflabAdapter()
+            WeflabAdapter(),
+            CimeAdapter(plugin, settings)
         ))
         Bukkit.getPluginManager().registerEvents(PlayerLifecycleListener(), plugin)
         runCatching { SkriptBridge(plugin).register() }
@@ -307,6 +308,21 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
                 executeDonationCommand(player, payload)
             }
             Bukkit.getPluginManager().callEvent(StreamDonationEvent(player, payload))
+        }
+    }
+
+    override fun subscription(
+        ownerId: UUID,
+        platform: StreamingPlatform,
+        nickname: String?,
+        month: Int,
+        tier: Int,
+        tierName: String?,
+        content: String?
+    ) {
+        dispatch(ownerId) { player ->
+            val payload = StreamSubscription(ownerId, platform, nickname, month, tier, tierName, content)
+            Bukkit.getPluginManager().callEvent(StreamSubscriptionEvent(player, payload))
         }
     }
 
