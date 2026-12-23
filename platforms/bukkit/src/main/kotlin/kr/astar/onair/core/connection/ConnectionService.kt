@@ -19,7 +19,7 @@ class ConnectionService(
             require(channelId.isNotBlank()) { "Channel ID must not be blank" }
 
             val key = player.uniqueId to platform
-            check(key !in sessions) {
+            check(!sessions.containsKey(key)) {
                 "Player is already connected to $platform: ${player.uniqueId}"
             }
 
