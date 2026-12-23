@@ -124,6 +124,9 @@ pub async fn socket(url: &str, timing: &Timing, events: &Events, protocol: &mut 
             }
             _ = tick.tick() => {
                 protocol.on_tick();
+                if protocol.should_leave() {
+                    return Ok(());
+                }
                 if received.elapsed() > timing.idle {
                     return Err("connection went silent".to_string());
                 }
