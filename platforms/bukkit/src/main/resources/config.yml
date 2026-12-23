@@ -7,14 +7,14 @@
 # {plat} 플렛폼
 # --/채팅/--
 채팅:
-  이모티콘: "&7(이모티콘)&f"
+  이모티콘: "<gray>(이모티콘)</gray><white>"
   익명: "(익명)"
-  형식: "&l[ &a{ch}&f ] &r {nick} : {msg} &7- &r&l[ {plat} ]"
+  형식: "<bold>[</bold> <green>{ch}</green><white> ]</white> {nick} : {msg} <gray>-</gray> [ {plat} ]"
 # --/후원/--
 후원:
-  형식: "&l[ &a{ch}&f ] &e{paid}원 &7> &f{nick} &d:: &b{msg} &7- &r&l&6[ 후원 ]"
+  형식: "<bold>[</bold> <green>{ch}</green><white> ]</white> <yellow>{paid}원</yellow> <gray>></gray> <white>{nick}</white> <light_purple>::</light_purple> <aqua>{msg}</aqua> <gray>-</gray> <bold><gold>[ 후원 ]</gold></bold>
   타이틀표시: true
-  타이틀형식: "&e{paid}&f원 후원!"
+  타이틀형식: "<yellow>{paid}</yellow><white>원 후원!</white>"
 
 플렛폼:
   # --/플렛폼 표시 설정/--
