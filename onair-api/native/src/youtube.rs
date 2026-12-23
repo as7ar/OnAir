@@ -111,6 +111,9 @@ impl Cursor {
         }
         self.chat = chat;
         self.page.clear();
+        self.primed = false;
+        self.seen.clear();
+        self.order.clear();
     }
 
     /// Returns unseen events. The very first page is history and is only remembered.
@@ -213,8 +216,9 @@ mod tests {
         assert_eq!(cursor.page, "t2");
         cursor.switch("b".into());
         assert_eq!(cursor.page, "");
-        assert_eq!(cursor.accept(&page("3", "t3")).len(), 1);
-        assert!(cursor.accept(&page("3", "t4")).is_empty());
+        assert!(cursor.accept(&page("3", "t3")).is_empty());
+        assert_eq!(cursor.accept(&page("4", "t4"))[0]["message"], "안녕 🎉");
+        assert!(cursor.accept(&page("4", "t5")).is_empty());
     }
 
     #[test]
