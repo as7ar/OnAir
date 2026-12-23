@@ -25,7 +25,7 @@ fassionfruit {
         build {
             system.set(NativeBuildSystem.CARGO)
             profile.set("Release")
-            arguments.set(listOf("--locked"))
+            arguments.set(emptyList())
         }
     }
 }
