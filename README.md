@@ -1,7 +1,7 @@
 # 📺 OnAir
 
-## Change Log
-[CHANGELOG](./ChangeLog.md)
+## Requirement
+ - JDK 25
 
 ## 📃 Skript
 ```scss
