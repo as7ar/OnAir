@@ -1,5 +1,7 @@
 package kr.astar.api.toonLiv.data;
 
+import java.util.Objects;
+
 public class Chatting {
     private final String id;
     private final String nickName;
@@ -40,17 +42,14 @@ public class Chatting {
 
         Chatting chatting = (Chatting) o;
 
-        if (!id.equals(chatting.id)) return false;
-        if (!nickName.equals(chatting.nickName)) return false;
-        return comment.equals(chatting.comment);
+        return Objects.equals(id, chatting.id)
+                && Objects.equals(nickName, chatting.nickName)
+                && Objects.equals(comment, chatting.comment);
     }
 
     @Override
     public int hashCode() {
-        int result = id.hashCode();
-        result = 31 * result + nickName.hashCode();
-        result = 31 * result + comment.hashCode();
-        return result;
+        return Objects.hash(id, nickName, comment);
     }
 }
 
