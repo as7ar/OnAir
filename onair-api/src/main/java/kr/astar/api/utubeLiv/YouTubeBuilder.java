@@ -12,6 +12,7 @@ public class YouTubeBuilder {
     public List<YouTubeEventListener> listeners = new ArrayList<>();
     public long pollingInterval = 5000;
     public boolean isDebug = false;
+    public int chat_length = 0;
 
     public YouTubeBuilder setApiKey(String key) {
         this.API_KEY = key;

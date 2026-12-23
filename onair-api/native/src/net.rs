@@ -65,6 +65,11 @@ pub async fn fetch_json(request: reqwest::RequestBuilder) -> Result<Value, Strin
     serde_json::from_str(&text).map_err(|error| format!("json: {error}"))
 }
 
+/// Parses the body of an HTTP error produced by `fetch_json`.
+pub fn error_body(error: &str) -> Value {
+    error.split_once(": ").and_then(|(_, body)| serde_json::from_str(body).ok()).unwrap_or(Value::Null)
+}
+
 /// Reads a string or number field as a string.
 pub fn text(value: &Value) -> String {
     match value {
@@ -119,6 +124,9 @@ pub async fn socket(url: &str, timing: &Timing, events: &Events, protocol: &mut 
             }
             _ = tick.tick() => {
                 protocol.on_tick();
+                if protocol.should_leave() {
+                    return Ok(());
+                }
                 if received.elapsed() > timing.idle {
                     return Err("connection went silent".to_string());
                 }

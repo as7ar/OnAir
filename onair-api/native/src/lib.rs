@@ -1,10 +1,9 @@
 mod cime;
 mod net;
-mod soop;
-mod toonation;
-mod twitch;
-mod weflab;
-mod youtube;
+mod streaming;
+
+#[cfg(test)]
+mod tests;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -20,6 +19,11 @@ use tokio::task::AbortHandle;
 struct Session {
     events: Arc<Mutex<Receiver<String>>>,
     task: AbortHandle,
+}
+
+/// Removes a session whose event channel is finished.
+fn forget(id: u64) {
+    lock(&SESSIONS).remove(&id);
 }
 
 static RUNTIME: Mutex<Option<Runtime>> = Mutex::new(None);
@@ -63,11 +67,11 @@ pub unsafe extern "C" fn oa_open(config: *const c_char) -> u64 {
         let (sender, receiver) = channel();
         let events = net::Events(sender);
         let task = match config["kind"].as_str() {
-            Some("soop") => handle.spawn(soop::run(config, events)),
-            Some("toonation") => handle.spawn(toonation::run(config, events)),
-            Some("weflab") => handle.spawn(weflab::run(config, events)),
-            Some("twitch") => handle.spawn(twitch::run(config, events)),
-            Some("youtube") => handle.spawn(youtube::run(config, events)),
+            Some("soop") => handle.spawn(streaming::soop(config, events)),
+            Some("toonation") => handle.spawn(streaming::toonation(config, events)),
+            Some("weflab") => handle.spawn(streaming::weflab(config, events)),
+            Some("twitch") => handle.spawn(streaming::twitch(config, events)),
+            Some("youtube") => handle.spawn(streaming::youtube(config, events)),
             Some("cime") => handle.spawn(cime::run(config, events)),
             _ => return 0,
         };
@@ -90,7 +94,10 @@ pub extern "C" fn oa_poll(id: u64, timeout_ms: u32) -> *mut c_char {
         match received {
             Ok(event) => give(event),
             Err(RecvTimeoutError::Timeout) => std::ptr::null_mut(),
-            Err(RecvTimeoutError::Disconnected) => closed(),
+            Err(RecvTimeoutError::Disconnected) => {
+                forget(id);
+                closed()
+            }
         }
     })
     .unwrap_or(std::ptr::null_mut())
@@ -103,18 +110,21 @@ pub unsafe extern "C" fn oa_call(config: *const c_char) -> *mut c_char {
         let failure = |code: &str, message: &str| json!({ "error": { "code": code, "message": message } });
         let Some(config) = read(config) else { return give(failure("config", "invalid config").to_string()) };
         let Some(handle) = runtime() else { return give(failure("runtime", "runtime unavailable").to_string()) };
-        let result = handle.block_on(async {
-            match config["kind"].as_str() {
-                Some("soop_live") => soop::live(&config).await,
-                Some("toonation_payload") => toonation::payload(&config).await,
-                Some("toonation_streamer") => toonation::streamer(&config).await,
-                Some("weflab_login") => weflab::login(&config).await,
-                Some("twitch_info") => twitch::info(&config).await,
-                Some("youtube_prepare") => youtube::prepare(&config).await,
-                Some("youtube_channel") => youtube::channel(&config).await,
+        let (sender, receiver) = channel();
+        handle.spawn(async move {
+            let result = match config["kind"].as_str() {
+                Some("soop_live") => streaming::soop_live(&config).await,
+                Some("toonation_payload") => streaming::toonation_payload(&config).await,
+                Some("toonation_streamer") => streaming::toonation_streamer(&config).await,
+                Some("weflab_login") => streaming::weflab_login(&config).await,
+                Some("twitch_info") => streaming::twitch_info(&config).await,
+                Some("youtube_prepare") => streaming::youtube_prepare(&config).await,
+                Some("youtube_channel") => streaming::youtube_channel(&config).await,
                 _ => Err("unknown request".to_string()),
-            }
+            };
+            let _ = sender.send(result);
         });
+        let result = receiver.recv().unwrap_or_else(|_| Err("shutdown: request was cancelled".to_string()));
         let body = match result {
             Ok(value) => json!({ "ok": value }),
             Err(message) => failure(message.split(':').next().unwrap_or("error"), &message),
@@ -124,10 +134,10 @@ pub unsafe extern "C" fn oa_call(config: *const c_char) -> *mut c_char {
     .unwrap_or(std::ptr::null_mut())
 }
 
-/// Stops a session.
+/// Stops a session. Events already queued stay readable until `closed`.
 #[no_mangle]
 pub extern "C" fn oa_close(id: u64) {
-    if let Some(session) = lock(&SESSIONS).remove(&id) {
+    if let Some(session) = lock(&SESSIONS).get(&id) {
         session.task.abort();
     }
 }

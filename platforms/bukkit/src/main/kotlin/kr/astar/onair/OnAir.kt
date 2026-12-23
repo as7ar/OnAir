@@ -7,6 +7,7 @@ class OnAir : JavaPlugin() {
     private lateinit var runtime: OnAirRuntime
 
     override fun onEnable() {
+        kr.astar.api.core.NativeRuntime.start()
         runtime = OnAirRuntime(this)
         runtime.start()
     }

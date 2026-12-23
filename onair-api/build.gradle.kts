@@ -1,6 +1,9 @@
+import io.github.fassionfruit.gradle.NativeBuildSystem
+
 plugins {
     kotlin("jvm")
     `java-library`
+    alias(libs.plugins.fassionfruit)
 }
 
 group = rootProject.group
@@ -8,34 +11,33 @@ version = rootProject.version
 
 dependencies {
     api(libs.fruit)
-    compileOnly(libs.gson)
+    api(libs.gson)
+
+    testImplementation(platform("org.junit:junit-bom:5.10.1"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-val osName = System.getProperty("os.name").lowercase()
-val archName = System.getProperty("os.arch").lowercase()
-val nativeOs = when {
-    osName.contains("win") -> "windows"
-    osName.contains("mac") -> "macos"
-    else -> "linux"
-}
-val nativeArch = if (archName == "aarch64" || archName == "arm64") "aarch64" else "x86_64"
-val nativeFile = when (nativeOs) {
-    "windows" -> "onair_native.dll"
-    "macos" -> "libonair_native.dylib"
-    else -> "libonair_native.so"
-}
+fassionfruit {
+    native {
+        sourceDirectory.set(layout.projectDirectory.dir("native"))
 
-val cargoBuild = tasks.register<Exec>("cargoBuild") {
-    workingDir = file("native")
-    commandLine("cargo", "build", "--release")
+        build {
+            system.set(NativeBuildSystem.CARGO)
+            profile.set("Release")
+            arguments.set(listOf("--locked"))
+        }
+    }
 }
 
 tasks.processResources {
-    dependsOn(cargoBuild)
-    from("native/target/release/$nativeFile") {
-        into("META-INF/fassionfruit/native/$nativeOs-$nativeArch")
-    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from("natives") {
         into("META-INF/fassionfruit/native")
     }
+}
+
+tasks.test {
+    useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

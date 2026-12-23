@@ -12,6 +12,11 @@ struct Tokens {
     refresh: String,
 }
 
+/// Returns the API root. Tests point it at a local server.
+fn base(config: &Value) -> String {
+    config["baseUrl"].as_str().unwrap_or(BASE).to_string()
+}
+
 /// Exchanges the one-time refresh token and reports the new pair.
 async fn refresh(config: &Value, tokens: &mut Tokens, events: &Events) -> Result<(), String> {
     let id = text(&config["clientId"]);
@@ -21,19 +26,27 @@ async fn refresh(config: &Value, tokens: &mut Tokens, events: &Events) -> Result
     }
     let body = json!({ "grantType": "refresh_token", "clientId": id, "clientSecret": secret, "refreshToken": tokens.refresh });
     let request = net::http()?
-        .post(format!("{BASE}/auth/v1/token"))
+        .post(format!("{}/auth/v1/token", base(config)))
         .header("Content-Type", "application/json")
         .body(body.to_string());
-    let response = net::fetch_json(request).await?;
-    tokens.access = text(&response["content"]["accessToken"]);
-    tokens.refresh = text(&response["content"]["refreshToken"]);
-    events.emit(json!({ "type": "token", "accessToken": tokens.access, "refreshToken": tokens.refresh }));
+    let sink = events.clone();
+    let exchange = tokio::spawn(async move {
+        let response = net::fetch_json(request).await?;
+        let access = text(&response["content"]["accessToken"]);
+        let refresh = text(&response["content"]["refreshToken"]);
+        if access.is_empty() || refresh.is_empty() {
+            return Err("auth: token response is incomplete".to_string());
+        }
+        sink.emit(json!({ "type": "token", "accessToken": access, "refreshToken": refresh }));
+        Ok((access, refresh))
+    });
+    (tokens.access, tokens.refresh) = exchange.await.map_err(|error| format!("auth: {error}"))??;
     Ok(())
 }
 
 /// Creates a user session and returns its socket url.
 async fn create(config: &Value, tokens: &mut Tokens, events: &Events) -> Result<String, String> {
-    let endpoint = format!("{BASE}/open/v1/sessions/auth");
+    let endpoint = format!("{}/open/v1/sessions/auth", base(config));
     let mut response = net::fetch_json(net::http()?.get(&endpoint).bearer_auth(&tokens.access)).await;
     if response.as_ref().is_err_and(|error| error.starts_with("status401")) {
         refresh(config, tokens, events).await?;
@@ -46,31 +59,61 @@ async fn create(config: &Value, tokens: &mut Tokens, events: &Events) -> Result<
     Ok(url)
 }
 
-/// Subscribes the session to the requested event types.
-async fn subscribe(kinds: Vec<String>, session: String, access: String, events: Events, failed: Arc<AtomicBool>) {
-    for kind in kinds {
-        let Ok(client) = net::http() else { return };
-        let request = client
-            .post(format!("{BASE}/open/v1/sessions/events/subscribe/{kind}"))
-            .query(&[("sessionKey", &session)])
-            .bearer_auth(&access);
-        if let Err(message) = net::fetch_json(request).await {
-            events.error(format!("subscribe {kind}: {message}"));
-            failed.store(true, Ordering::Relaxed);
+/// State of the subscriptions of one socket session.
+#[derive(Default)]
+struct Status {
+    done: AtomicBool,
+    failed: AtomicBool,
+}
+
+/// What to subscribe once the socket is open.
+struct Request {
+    base: String,
+    kinds: Vec<String>,
+    session: String,
+    access: String,
+}
+
+/// Subscribes the session. A missing scope only skips that kind, other failures retry.
+async fn subscribe(request: Request, events: Events, status: Arc<Status>) {
+    let mut accepted = 0;
+    for kind in &request.kinds {
+        let client = match net::http() {
+            Ok(client) => client,
+            Err(message) => {
+                events.error(format!("subscribe {kind}: {message}"));
+                status.failed.store(true, Ordering::Relaxed);
+                return;
+            }
+        };
+        let call = client
+            .post(format!("{}/open/v1/sessions/events/subscribe/{kind}", request.base))
+            .query(&[("sessionKey", &request.session)])
+            .bearer_auth(&request.access);
+        let Err(message) = net::fetch_json(call).await else {
+            accepted += 1;
+            continue;
+        };
+        events.error(format!("subscribe {kind}: {message}"));
+        if !message.contains("Insufficient scope") {
+            status.failed.store(true, Ordering::Relaxed);
+            return;
         }
     }
+    status.done.store(accepted > 0, Ordering::Relaxed);
+    status.failed.store(accepted == 0, Ordering::Relaxed);
 }
 
 struct Feed {
     events: Events,
-    pending: Option<(Vec<String>, String, String)>,
-    failed: Arc<AtomicBool>,
+    pending: Option<Request>,
+    status: Arc<Status>,
 }
 
 impl Protocol for Feed {
     fn on_open(&mut self) -> Vec<String> {
-        if let Some((kinds, session, access)) = self.pending.take() {
-            tokio::spawn(subscribe(kinds, session, access, self.events.clone(), self.failed.clone()));
+        if let Some(request) = self.pending.take() {
+            tokio::spawn(subscribe(request, self.events.clone(), self.status.clone()));
         }
         Vec::new()
     }
@@ -102,15 +145,23 @@ impl Protocol for Feed {
     }
 
     fn should_leave(&mut self) -> bool {
-        self.failed.load(Ordering::Relaxed)
+        self.status.failed.load(Ordering::Relaxed)
     }
+}
+
+/// Session url that can be reused until it expires.
+#[derive(Clone)]
+struct Cached {
+    url: String,
+    created: Instant,
+    status: Arc<Status>,
 }
 
 /// Keeps a CIME user session, reusing its url until it expires.
 pub async fn run(config: Value, events: Events) {
     let kinds: Vec<String> = config["events"].as_array().into_iter().flatten().map(text).collect();
     let tokens = tokio::sync::Mutex::new(Tokens { access: text(&config["accessToken"]), refresh: text(&config["refreshToken"]) });
-    let cached: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+    let cache: Mutex<Option<Cached>> = Mutex::new(None);
     let timing = Timing {
         idle: Duration::from_secs(150),
         ping_frame: None,
@@ -119,22 +170,23 @@ pub async fn run(config: Value, events: Events) {
     };
     net::supervise(events.clone(), || async {
         let mut tokens = tokens.lock().await;
-        let reused = cached.lock().ok().and_then(|slot| slot.clone()).filter(|(_, at)| at.elapsed() < Duration::from_secs(11 * 3600));
-        let fresh = reused.is_none();
-        let (url, created) = match reused {
+        let reused = cache.lock().ok().and_then(|mut slot| slot.take()).filter(|found| found.created.elapsed() < Duration::from_secs(11 * 3600));
+        let cached = match reused {
             Some(found) => found,
-            None => (create(&config, &mut tokens, &events).await?, Instant::now()),
+            None => Cached { url: create(&config, &mut tokens, &events).await?, created: Instant::now(), status: Arc::default() },
         };
-        let parsed = reqwest::Url::parse(&url).map_err(|error| format!("session: {error}"))?;
+        let parsed = reqwest::Url::parse(&cached.url).map_err(|error| format!("session: {error}"))?;
         let session = parsed.query_pairs().find(|(key, _)| key == "sessionKey").map(|(_, value)| value.into_owned()).ok_or("session: key missing")?;
-        let failed = Arc::new(AtomicBool::new(false));
-        let pending = fresh.then(|| (kinds.clone(), session, tokens.access.clone()));
-        let mut feed = Feed { events: events.clone(), pending, failed: failed.clone() };
+        let pending = (!cached.status.done.load(Ordering::Relaxed))
+            .then(|| Request { base: base(&config), kinds: kinds.clone(), session, access: tokens.access.clone() });
+        let mut feed = Feed { events: events.clone(), pending, status: cached.status.clone() };
         drop(tokens);
-        let result = net::socket(&url, &timing, &events, &mut feed).await;
-        let keep = result.is_ok() || !result.as_ref().is_err_and(|error| error.starts_with("connect failed"));
-        if let Ok(mut slot) = cached.lock() {
-            *slot = (keep && !failed.load(Ordering::Relaxed)).then_some((url, created));
+        let result = net::socket(&cached.url, &timing, &events, &mut feed).await;
+        let broken = result.as_ref().is_err_and(|error| error.starts_with("connect failed"));
+        if !broken && !cached.status.failed.load(Ordering::Relaxed) {
+            if let Ok(mut slot) = cache.lock() {
+                *slot = Some(cached);
+            }
         }
         result
     })

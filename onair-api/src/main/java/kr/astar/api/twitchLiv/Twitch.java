@@ -18,11 +18,13 @@ public class Twitch {
     private final String token;
     private final String channel;
     private final List<TwitchEventListener> listeners;
+    private final boolean helix;
     private final NativeSession session;
 
     public Twitch(TwitchBuilder builder) {
         this.token = builder.TOKEN;
         this.channel = builder.id;
+        this.helix = builder.enableHelix;
         this.listeners = List.copyOf(builder.listeners);
         JsonObject config = request("twitch");
         config.addProperty("chat", builder.enableChat);
@@ -38,20 +40,23 @@ public class Twitch {
         return request;
     }
 
-    private JsonObject info() {
-        return NativeRuntime.call(request("twitch_info")).getAsJsonObject();
+    private JsonElement info(String field) {
+        if (!helix) throw new IllegalStateException("Helix is disabled");
+        JsonObject request = request("twitch_info");
+        request.addProperty("field", field);
+        return NativeRuntime.call(request);
     }
 
     public String fetchChannelName() {
-        return info().get("name").getAsString();
+        return info("name").getAsString();
     }
 
     public long fetchChannelFollowers() {
-        return info().get("followers").getAsLong();
+        return info("followers").getAsLong();
     }
 
     public boolean isLive() {
-        return info().get("live").getAsBoolean();
+        return info("live").getAsBoolean();
     }
 
     private static String text(JsonObject object, String name) {

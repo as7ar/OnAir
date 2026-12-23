@@ -19,6 +19,7 @@ public class Toonation {
     private final List<ToonationEventListener> listeners;
     private final NativeSession session;
     private volatile boolean timeout;
+//    private final Debugger debugger;
 
     public static Future<Streamer> getStreamerAsync(String id) {
         return CompletableFuture.supplyAsync(() -> getStreamer(id));
@@ -38,6 +39,8 @@ public class Toonation {
 
     public Toonation(ToonationBuilder builder) {
         this.key = builder.key;
+        this.timeout = builder.timeout;
+//        this.debugger = new Debugger(builder.debug);
         this.debug = builder.debug;
         this.listeners = List.copyOf(builder.listeners);
         JsonObject check = new JsonObject();
@@ -57,8 +60,8 @@ public class Toonation {
     private void dispatch(JsonObject event) {
         switch (event.get("type").getAsString()) {
             case "open" -> {
+                if (!timeout) listeners.forEach(ToonationEventListener::onConnect);
                 timeout = false;
-                listeners.forEach(ToonationEventListener::onConnect);
             }
             case "disconnected" -> {
                 timeout = true;

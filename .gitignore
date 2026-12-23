@@ -122,3 +122,4 @@ runs/
 ### Rust ###
 onair-api/native/target/
 onair-api/natives/
+.kotlin/

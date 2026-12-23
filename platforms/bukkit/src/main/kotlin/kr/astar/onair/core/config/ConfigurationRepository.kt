@@ -4,6 +4,7 @@ import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
 import java.io.InputStreamReader
+import org.bukkit.configuration.InvalidConfigurationException
 
 class ConfigurationRepository(
     private val plugin: JavaPlugin
@@ -19,11 +20,19 @@ class ConfigurationRepository(
             plugin.saveResource(name, false)
         }
 
-        val configuration = YamlConfiguration.loadConfiguration(file)
+        val configuration = YamlConfiguration()
+        try {
+            configuration.load(file)
+        } catch (exception: InvalidConfigurationException) {
+            throw IllegalStateException("${file.path} 설정 파일의 YAML 형식이 올바르지 않습니다.", exception)
+        }
         plugin.getResource(name)?.use { stream ->
-            val defaults = YamlConfiguration.loadConfiguration(
-                InputStreamReader(stream, Charsets.UTF_8)
-            )
+            val defaults = YamlConfiguration()
+            try {
+                defaults.load(InputStreamReader(stream, Charsets.UTF_8))
+            } catch (exception: InvalidConfigurationException) {
+                throw IllegalStateException("$name 기본 설정 파일의 YAML 형식이 올바르지 않습니다.", exception)
+            }
             configuration.setDefaults(defaults)
             configuration.options().copyDefaults(true)
             configuration.save(file)
