@@ -3,12 +3,11 @@ version: ${version}
 main: kr.astar.onair.OnAir
 api-version: '1.20'
 authors: [AS7AR]
-website: https://grassproject.github.io
 softdepend: [Skript, PlaceholderAPI]
 
 libraries:
   - org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.4.21
-  - io.github.mrjimin:chzzk4k-chat:0.1.0
+  - io.github.mrjimin:chzzk4k-chat:0.1.1
   - net.kyori:adventure-text-minimessage:5.2.0
   - com.squareup.okhttp3:okhttp:4.12.0
   - org.slf4j:slf4j-api:2.0.17
