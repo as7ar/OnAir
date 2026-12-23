@@ -27,7 +27,7 @@
 
 # 후원을 받았을때 그 금액에 설정된 명령어를 실행합니다
 # 명령어를 실행하고 싶지 않다면 공백으로 두거나 아예 지워버리면 됩니다.
-# 명령어로도 설정 가능 ( /oa 후원 (금액) (명령어) )
+# 명령어로도 설정 가능 ( /oadmin 후원 (금액) (명령어) )
 # ex) '10000': "kill {player}" -> 1000원을 후원 받으면 kill 명령어가 실행됨
 # {player}:플레이어 닉네임
 # {user}: 후원자 닉네임
@@ -58,13 +58,14 @@ platforms:
   - 투네이션
   - 숲
   - 트위치
+  - 위플랩
 
 #========================[ API ]===================================
 
 chzzk:
   client:
-    id: '1a6d2335-0a2a-4e75-81c6-1f19b022fa5f'
-    secret: 'DcbJtEcmhwHa2-ih9IBV3yMRTRh-OuR_8P739sDPreM'
+    id: ''
+    secret: ''
   # 밑 3개중 택1 (필수 X)
   api:
     accessToken: ''
@@ -77,12 +78,12 @@ chzzk:
     pw: ''
 
 youtube:
-  key: 'AIzaSyB9OU6s_oA_6Hi6hW1zTyW37Rmak33F2aM'
+  key: ''
 
 twitch:
   client:
-    id: '6gshnlmyln3571aff1ou65tt6m9u6j'
-    secret: 'cgckgjb6pltz77qz4mauj14drzvfcn'
+    id: ''
+    secret: ''
   token: ''
 
 soop:
