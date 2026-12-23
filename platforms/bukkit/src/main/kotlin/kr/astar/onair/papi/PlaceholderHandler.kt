@@ -12,7 +12,7 @@ class PlaceholderHandler: PlaceholderExpansion() {
 
     override fun getIdentifier(): String = "onair"
     override fun getAuthor(): String = "ASTAR"
-    override fun getVersion(): String = plugin.version
+    override fun getVersion(): String = plugin.description.version
 
     override fun onPlaceholderRequest(player: Player?, params: String): String? {
         if (player==null) return null

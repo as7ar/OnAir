@@ -114,7 +114,7 @@ class OnAir : JavaPlugin() {
             "╚██████╔╝██║ ╚████║██║  ██║██║██║  ██║",
             " ╚═════╝ ╚═╝  ╚═══╝╚═╝  ╚═╝╚═╝╚═╝  ╚═╝"
         )
-        bannerGenerator(art, version = pluginMeta.version, author = pluginMeta.authors.joinToString(", ")).forEach {
+        bannerGenerator(art, version = description.version, author = description.authors.joinToString(", ")).forEach {
             server.consoleSender.sendMessage("<gradient:#E7B0B0:#BA4242>$it</gradient>".toMiniMessage().toLegacyString())
         }
     }
