@@ -3,8 +3,6 @@ package kr.astar.api.utubeLiv;
 import kr.astar.api.utubeLiv.exception.NullVideoID;
 import kr.astar.api.utubeLiv.listener.YouTubeEventListener;
 
-import java.io.IOException;
-import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -43,10 +41,6 @@ public class YouTubeBuilder {
 
     public Youtube build() {
         if (VIDEO_ID == null) throw new NullVideoID();
-        try {
-            return new Youtube(this);
-        } catch (GeneralSecurityException | IOException error) {
-            throw new RuntimeException(error);
-        }
+        return new Youtube(this);
     }
 }
