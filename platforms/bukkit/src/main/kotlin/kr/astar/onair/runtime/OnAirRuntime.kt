@@ -41,6 +41,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     fun start() {
         plugin.saveDefaultConfig()
         plugin.saveResource("locale/Bundle_ko_KR.properties", false)
+        plugin.saveResource("locale/locales.list", false)
         plugin.saveResource("command.yml", false)
         messages.load()
         chzzk = createChzzkClient()

@@ -12,6 +12,7 @@ import org.bukkit.command.CommandSender
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.plugin.java.JavaPlugin
 import java.io.File
+import java.text.MessageFormat
 import java.util.Locale
 import java.util.ResourceBundle
 
@@ -24,8 +25,8 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
             ?: "<b><gradient:#E7B0B0:#BA4242>[ OnAir ]</gradient></b> "
     }
 
-    private lateinit var store: TranslationStore<String>
-    private lateinit var bundle: ResourceBundle
+    private lateinit var store: TranslationStore.StringBased<MessageFormat>
+    private lateinit var defaultBundle: ResourceBundle
     private lateinit var locale: Locale
 
     fun load() {
@@ -36,28 +37,61 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
             ?: "ko_KR"
         locale = Locale.forLanguageTag(language.replace('_', '-'))
 
-        bundle = runCatching {
-            ResourceBundle.getBundle("locale.Bundle", locale, UTF8ResourceBundleControl.get())
-        }.getOrElse {
-            plugin.logger.warning("언어 '$language'를 불러오지 못해 ko_KR로 대체합니다.")
-            Locale.forLanguageTag("ko-KR").also { locale = it }.let { fallback ->
-                ResourceBundle.getBundle("locale.Bundle", fallback, UTF8ResourceBundleControl.get())
+        val availableLocales = plugin.getResource("locale/locales.list")
+            ?.bufferedReader(Charsets.UTF_8)
+            ?.useLines { lines ->
+                lines.map(String::trim)
+                    .filter { it.isNotEmpty() && !it.startsWith("#") }
+                    .map { Locale.forLanguageTag(it.replace('_', '-')) }
+                    .toList()
             }
+            .orEmpty()
+
+        val bundles = availableLocales.mapNotNull { supportedLocale ->
+            val resourceName = "locale/Bundle_${supportedLocale}.properties"
+            if (plugin.javaClass.classLoader.getResource(resourceName) == null) {
+                plugin.logger.warning("언어 리소스를 찾을 수 없습니다: $resourceName")
+                return@mapNotNull null
+            }
+
+            runCatching {
+                supportedLocale to ResourceBundle.getBundle(
+                    "locale.Bundle",
+                    supportedLocale,
+                    UTF8ResourceBundleControl.get()
+                )
+            }.onFailure {
+                plugin.logger.warning("언어 '${supportedLocale}'를 불러오지 못했습니다: ${it.message}")
+            }.getOrNull()
+        }.toMap()
+
+        if (bundles.isEmpty()) {
+            error("사용 가능한 OnAir 언어 리소스가 없습니다.")
         }
 
+        if (locale !in bundles) {
+            val fallbackLocale = Locale.KOREA.takeIf { it in bundles } ?: bundles.keys.first()
+            plugin.logger.warning("기본 언어 '$language'를 찾을 수 없어 '$fallbackLocale'로 대체합니다.")
+            locale = fallbackLocale
+        }
+
+        defaultBundle = bundles.getValue(locale)
+
         store = TranslationStore.messageFormat(Key.key("astar:onair"))
-        store.registerAll(locale, bundle, false)
+        store.defaultLocale(locale)
+        bundles.forEach { (supportedLocale, translations) ->
+            store.registerAll(supportedLocale, translations, false)
+        }
         check(GlobalTranslator.translator().addSource(store)) {
             "OnAir 번역 리소스를 등록하지 못했습니다."
         }
     }
 
     fun component(key: String, values: Map<String, String> = emptyMap()): Component {
-        if (!::store.isInitialized || !bundle.containsKey(key)) return Component.text(key)
+        if (!::store.isInitialized || !store.contains(key)) return Component.text(key)
 
         val arguments = values.values.map(Component::text).toTypedArray()
-        val translated = GlobalTranslator.render(Component.translatable(key, *arguments), locale)
-        return translated
+        return Component.translatable(key, *arguments)
     }
 
     fun send(sender: CommandSender, key: String, values: Map<String, String> = emptyMap()) {
@@ -66,7 +100,7 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
     }
 
     fun sendList(sender: CommandSender, key: String, values: Map<String, String> = emptyMap()) {
-        val count = bundle.getString("$key.count").toIntOrNull() ?: 0
+        val count = runCatching { defaultBundle.getString("$key.count").toIntOrNull() }.getOrNull() ?: 0
         if (count <= 0) {
             send(sender, key, values)
             return
