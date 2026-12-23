@@ -20,11 +20,13 @@ bstats = "3.1.0"
 skript = "2.17.2"
 anvilgui = "1.10.6-SNAPSHOT"
 adventure-minimessage = "5.2.0"
+fruit = "0.6.1"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-kapt = { id = "org.jetbrains.kotlin.kapt", version.ref = "kotlin" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
+fassionfruit = { id = "io.github.fassionfruit", version.ref = "fruit" }
 
 [libraries]
 twitch4j = { module = "com.github.twitch4j:twitch4j", version.ref = "twitch4j" }
@@ -46,3 +48,5 @@ bstats = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
 skript = { module = "com.github.SkriptLang:Skript", version.ref = "skript" }
 anvilgui = { module = "net.wesjd:anvilgui", version.ref = "anvilgui" }
 adventure-minimessage = { module = "net.kyori:adventure-text-minimessage", version.ref = "adventure-minimessage" }
+fruit = { module = "io.github.fassionfruit:core", version.ref="fruit" }
+fruit-kotlin = { module = "io.github.fassionfruit:kotlin-dsl", version.ref="fruit" }
