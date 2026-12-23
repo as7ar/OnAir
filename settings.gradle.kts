@@ -1,7 +1,7 @@
 rootProject.name = "onair"
 
 include(
-    ":API",
+    ":onair-api",
     ":common",
     ":platforms:bukkit",
     ":platforms:velocity"

@@ -7,7 +7,7 @@ group = rootProject.group
 version = rootProject.version
 
 dependencies {
-    implementation(project(":API"))
+    implementation(project(":onair-api"))
     implementation(project(":common"))
 
     compileOnly(libs.paper.api)
