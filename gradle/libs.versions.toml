@@ -3,6 +3,7 @@ kotlin = "2.4.21"
 shadow = "9.6.1"
 twitch4j = "1.25.0"
 chzzk4j = "0.1.7"
+chzzk4k = "0.1.0"
 slf4j = "2.0.17"
 jsoup = "1.15.3"
 selenium = "4.34.0"
@@ -31,6 +32,7 @@ fassionfruit = { id = "io.github.fassionfruit", version.ref = "fruit" }
 [libraries]
 twitch4j = { module = "com.github.twitch4j:twitch4j", version.ref = "twitch4j" }
 chzzk4j = { module = "io.github.r2turntrue:chzzk4j", version.ref = "chzzk4j" }
+chzzk4k-chat = { module = "io.github.mrjimin:chzzk4k-chat", version.ref = "chzzk4k" }
 slf4j = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 selenium = { module = "org.seleniumhq.selenium:selenium-java", version.ref = "selenium" }

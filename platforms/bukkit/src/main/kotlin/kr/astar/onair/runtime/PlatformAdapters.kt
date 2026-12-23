@@ -1,6 +1,17 @@
 package kr.astar.onair.runtime
 
 import com.github.twitch4j.pubsub.domain.ChannelBitsData
+import io.github.mrjimin.chzzk4k.Chzzk
+import io.github.mrjimin.chzzk4k.chat.socket.ChatEvent
+import io.github.mrjimin.chzzk4k.chat.socket.chatSocket
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kr.astar.api.soopliv.SoopBuilder
 import kr.astar.api.soopliv.data.Chat as SoopChat
 import kr.astar.api.soopliv.data.Donate as SoopDonate
@@ -20,11 +31,6 @@ import kr.astar.api.utubeLiv.listener.YouTubeEventListener
 import kr.astar.api.weflabLiv.WeflabBuilder
 import kr.astar.api.weflabLiv.data.alert.Donation as WeflabDonation
 import kr.astar.api.weflabLiv.listener.WeflabListener as WeflabEventListener
-import xyz.r2turntrue.chzzk4j.ChzzkClient
-import xyz.r2turntrue.chzzk4j.chat.ChzzkChatBuilder
-import xyz.r2turntrue.chzzk4j.chat.event.ChatMessageEvent
-import xyz.r2turntrue.chzzk4j.chat.event.MissionDonationEvent
-import xyz.r2turntrue.chzzk4j.chat.event.NormalDonationEvent
 import java.util.UUID
 
 internal interface PlatformAdapter {
@@ -44,32 +50,53 @@ internal class AdapterRegistry(adapters: Collection<PlatformAdapter>) {
     fun get(platform: StreamingPlatform) = requireNotNull(byPlatform[platform]) { "지원하지 않는 플랫폼입니다: $platform." }
 }
 
-internal class ChzzkAdapter(private val client: ChzzkClient) : PlatformAdapter {
+internal class ChzzkAdapter(private val client: Chzzk) : PlatformAdapter {
     override val platform = StreamingPlatform.CHZZK
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
-        val channel = client.fetchChannel(channelId).get() ?: error("치지직 채널을 찾을 수 없습니다.")
-        val chat = ChzzkChatBuilder(client, channelId).build()
-        chat.on(ChatMessageEvent::class.java) { event ->
-            val nickname = readText(event.message, "getNickname", "getUserNickname", "getName", "getUserName") ?: event.message.userId
-            sink.chat(playerId, platform, nickname, event.message.content)
+        val channel = runBlocking { client.channels.get(channelId) }
+        val chat = client.chatSocket(channelId, autoReconnect = true)
+        val eventScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+        eventScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            chat.events.collect { event ->
+                when (event) {
+                    is ChatEvent.Message -> {
+                        val message = event.message
+                        sink.chat(
+                            playerId,
+                            platform,
+                            message.profile?.nickname?.takeIf(String::isNotBlank),
+                            message.content
+                        )
+                    }
+                    is ChatEvent.Donation -> {
+                        val message = event.message
+                        sink.donation(
+                            playerId,
+                            platform,
+                            message.profile?.nickname?.takeIf(String::isNotBlank),
+                            message.content,
+                            event.amount.toDouble()
+                        )
+                    }
+                    is ChatEvent.Failure -> Unit
+                    is ChatEvent.Connected, is ChatEvent.Closed, is ChatEvent.Subscription, is ChatEvent.RecentChats -> Unit
+                }
+            }
         }
-        chat.on(NormalDonationEvent::class.java) { event ->
-            val nickname = readText(event.message, "getNickname", "getUserNickname", "getName", "getUserName") ?: event.message.userId
-            sink.donation(playerId, platform, nickname, event.message.content, event.message.payAmount.toDouble())
-        }
-        chat.on(MissionDonationEvent::class.java) { event ->
-            val nickname = readText(event.message, "getNickname", "getUserNickname", "getName", "getUserName") ?: event.message.userId
-            sink.donation(playerId, platform, nickname, event.message.content, event.message.payAmount.toDouble())
-        }
+
         try {
-            chat.connectBlocking()
+            runBlocking { chat.connect() }
         } catch (error: Throwable) {
-            runCatching { chat.closeBlocking() }
+            eventScope.cancel()
+            chat.close()
             throw error
         }
+
         return ActiveSession(StreamIdentity(platform, channelId, channel.channelName)) {
-            runCatching { chat.closeBlocking() }
+            eventScope.cancel()
+            chat.close()
         }
     }
 }
@@ -192,14 +219,10 @@ internal class WeflabAdapter : PlatformAdapter {
 private fun String.toDonationAmount(): Double? =
     replace(",", "").replace(Regex("[^0-9.\\-]"), "").toDoubleOrNull()
 
-private fun readText(target: Any, vararg names: String): String? =
-    names.firstNotNullOfOrNull { name ->
-        runCatching { target.javaClass.methods.first { it.name == name && it.parameterCount == 0 }.invoke(target)?.toString() }.getOrNull()?.takeIf(String::isNotBlank)
-    }
-
 private fun reflectText(target: Any, vararg names: String): String? =
     names.firstNotNullOfOrNull { name ->
-        runCatching { target.javaClass.methods.first { it.name == name && it.parameterCount == 0 }.invoke(target)?.toString() }.getOrNull()
+        runCatching { target.javaClass.methods.first { it.name == name && it.parameterCount == 0 }.invoke(target)?.toString() }
+            .getOrNull()?.takeIf(String::isNotBlank)
     }
 
 private fun reflectNumber(target: Any, vararg names: String): Number =

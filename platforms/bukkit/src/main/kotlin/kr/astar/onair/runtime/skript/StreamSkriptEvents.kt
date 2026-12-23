@@ -1,8 +1,6 @@
 package kr.astar.onair.runtime.skript
 
-import ch.njol.skript.Skript
 import ch.njol.skript.lang.Expression
-import ch.njol.skript.lang.ExpressionType
 import ch.njol.skript.lang.Literal
 import ch.njol.skript.lang.SkriptEvent
 import ch.njol.skript.lang.SkriptParser
@@ -13,60 +11,37 @@ import kr.astar.onair.runtime.StreamConnectedEvent
 import kr.astar.onair.runtime.StreamDisconnectedEvent
 import kr.astar.onair.runtime.StreamDonationEvent
 import org.bukkit.event.Event
+import org.bukkit.plugin.java.JavaPlugin
+import ch.njol.skript.Skript
+import org.skriptlang.skript.bukkit.registration.BukkitSyntaxInfos
+import org.skriptlang.skript.registration.SyntaxInfo
+import org.skriptlang.skript.registration.SyntaxRegistry
 
 class StreamSkriptChatEvent : SkriptEvent() {
-    companion object {
-        init { Skript.registerEvent("OnAirChat", StreamSkriptChatEvent::class.java, StreamChatEvent::class.java, "(streaming|stream) chat") }
-    }
     override fun init(args: Array<Literal<*>>, matchedPattern: Int, parseResult: SkriptParser.ParseResult) = true
     override fun check(event: Event) = event is StreamChatEvent
     override fun toString(event: Event?, debug: Boolean) = "OnAir streaming chat"
 }
 
 class StreamSkriptDonationEvent : SkriptEvent() {
-    companion object {
-        init { Skript.registerEvent("OnAirDonation", StreamSkriptDonationEvent::class.java, StreamDonationEvent::class.java, "(streaming|stream) donat(e|ion)") }
-    }
     override fun init(args: Array<Literal<*>>, matchedPattern: Int, parseResult: SkriptParser.ParseResult) = true
     override fun check(event: Event) = event is StreamDonationEvent
     override fun toString(event: Event?, debug: Boolean) = "OnAir streaming donation"
 }
 
 class StreamSkriptConnectedEvent : SkriptEvent() {
-    companion object {
-        init { Skript.registerEvent("OnAirConnection", StreamSkriptConnectedEvent::class.java, StreamConnectedEvent::class.java, "(streaming|stream) connection") }
-    }
     override fun init(args: Array<Literal<*>>, matchedPattern: Int, parseResult: SkriptParser.ParseResult) = true
     override fun check(event: Event) = event is StreamConnectedEvent
     override fun toString(event: Event?, debug: Boolean) = "OnAir connection"
 }
 
 class StreamSkriptDisconnectedEvent : SkriptEvent() {
-    companion object {
-        init { Skript.registerEvent("OnAirDisconnection", StreamSkriptDisconnectedEvent::class.java, StreamDisconnectedEvent::class.java, "(streaming|stream) disconnection") }
-    }
     override fun init(args: Array<Literal<*>>, matchedPattern: Int, parseResult: SkriptParser.ParseResult) = true
     override fun check(event: Event) = event is StreamDisconnectedEvent
     override fun toString(event: Event?, debug: Boolean) = "OnAir disconnection"
 }
 
 class StreamSkriptExpression : SimpleExpression<String>() {
-    companion object {
-        init {
-            Skript.registerExpression(
-                StreamSkriptExpression::class.java,
-                String::class.java,
-                ExpressionType.PROPERTY,
-                "platform [of [(the|a)] (stream[ing]|chat|donat(e|ion)|connection|disconnection)]",
-                "[stream[ing]] user['s id]",
-                "content [of [the] (stream[ing] chat|donat(e|ion))]",
-                "[donat(e|ion)] amount",
-                "(channel|stream[ing]) (id|key)",
-                "(channel|stream[ing]) display"
-            )
-        }
-    }
-
     private var pattern = 0
 
     override fun init(
@@ -82,14 +57,14 @@ class StreamSkriptExpression : SimpleExpression<String>() {
     override fun get(event: Event): Array<String?> = when (event) {
         is StreamChatEvent -> when (pattern) {
             0 -> arrayOf(event.message.platform.name)
-            1 -> arrayOf(event.message.nickname)
-            2 -> arrayOf(event.message.content)
+            1 -> event.message.nickname?.let { arrayOf(it) } ?: emptyArray()
+            2 -> event.message.content?.let { arrayOf(it) } ?: emptyArray()
             else -> emptyArray()
         }
         is StreamDonationEvent -> when (pattern) {
             0 -> arrayOf(event.donation.platform.name)
-            1 -> arrayOf(event.donation.nickname)
-            2 -> arrayOf(event.donation.content)
+            1 -> event.donation.nickname?.let { arrayOf(it) } ?: emptyArray()
+            2 -> event.donation.content?.let { arrayOf(it) } ?: emptyArray()
             3 -> arrayOf(event.donation.amount.toString())
             else -> emptyArray()
         }
@@ -113,19 +88,58 @@ class StreamSkriptExpression : SimpleExpression<String>() {
     override fun toString(event: Event?, debug: Boolean) = "OnAir event expression"
 }
 
-internal class SkriptBridge(private val plugin: org.bukkit.plugin.java.JavaPlugin) {
+internal class SkriptBridge(private val plugin: JavaPlugin) {
     fun register() {
-        if (plugin.server.pluginManager.getPlugin("Skript") == null) return
+        if (!plugin.server.pluginManager.isPluginEnabled("Skript")) return
 
-        val classLoader = plugin.javaClass.classLoader
-        listOf(
-            "kr.astar.onair.runtime.skript.StreamSkriptChatEvent",
-            "kr.astar.onair.runtime.skript.StreamSkriptDonationEvent",
-            "kr.astar.onair.runtime.skript.StreamSkriptConnectedEvent",
-            "kr.astar.onair.runtime.skript.StreamSkriptDisconnectedEvent",
-            "kr.astar.onair.runtime.skript.StreamSkriptExpression"
-        ).forEach { className ->
-            Class.forName(className, true, classLoader)
-        }
+        val addon = Skript.instance().registerAddon(plugin.javaClass, plugin.name)
+        val registry = addon.syntaxRegistry()
+
+        registry.register(
+            BukkitSyntaxInfos.Event.KEY,
+            BukkitSyntaxInfos.Event.builder(StreamSkriptChatEvent::class.java, "OnAir Chat")
+                .supplier(::StreamSkriptChatEvent)
+                .addEvent(StreamChatEvent::class.java)
+                .addPattern("(streaming|stream) chat")
+                .build()
+        )
+        registry.register(
+            BukkitSyntaxInfos.Event.KEY,
+            BukkitSyntaxInfos.Event.builder(StreamSkriptDonationEvent::class.java, "OnAir Donation")
+                .supplier(::StreamSkriptDonationEvent)
+                .addEvent(StreamDonationEvent::class.java)
+                .addPattern("(streaming|stream) donat(e|ion)")
+                .build()
+        )
+        registry.register(
+            BukkitSyntaxInfos.Event.KEY,
+            BukkitSyntaxInfos.Event.builder(StreamSkriptConnectedEvent::class.java, "OnAir Connection")
+                .supplier(::StreamSkriptConnectedEvent)
+                .addEvent(StreamConnectedEvent::class.java)
+                .addPattern("(streaming|stream) connection")
+                .build()
+        )
+        registry.register(
+            BukkitSyntaxInfos.Event.KEY,
+            BukkitSyntaxInfos.Event.builder(StreamSkriptDisconnectedEvent::class.java, "OnAir Disconnection")
+                .supplier(::StreamSkriptDisconnectedEvent)
+                .addEvent(StreamDisconnectedEvent::class.java)
+                .addPattern("(streaming|stream) disconnection")
+                .build()
+        )
+        registry.register(
+            SyntaxRegistry.EXPRESSION,
+            SyntaxInfo.Expression.builder(StreamSkriptExpression::class.java, String::class.java)
+                .supplier(::StreamSkriptExpression)
+                .addPatterns(
+                    "platform [of [(the|a)] (stream[ing]|chat|donat(e|ion)|connection|disconnection)]",
+                    "[stream[ing]] user['s id]",
+                    "content [of [the] (stream[ing] chat|donat(e|ion))]",
+                    "[donat(e|ion)] amount",
+                    "(channel|stream[ing]) (id|key)",
+                    "(channel|stream[ing]) display"
+                )
+                .build()
+        )
     }
 }

@@ -10,11 +10,8 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.plugin.java.JavaPlugin
-import xyz.r2turntrue.chzzk4j.ChzzkClient
-import xyz.r2turntrue.chzzk4j.ChzzkClientBuilder
-import xyz.r2turntrue.chzzk4j.auth.ChzzkLegacyLoginAdapter
-import xyz.r2turntrue.chzzk4j.auth.ChzzkSimpleUserLoginAdapter
-import xyz.r2turntrue.chzzk4j.naver.NaverAutologinAdapter
+import io.github.mrjimin.chzzk4k.Chzzk
+import kotlinx.coroutines.runBlocking
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -34,7 +31,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         Thread(task, "OnAir-Platform-Connection").apply { isDaemon = true }
     }
     private lateinit var adapters: AdapterRegistry
-    private lateinit var chzzk: ChzzkClient
+    private lateinit var chzzk: Chzzk
     private lateinit var commandRegistry: RuntimeCommandRegistry
     private lateinit var velocity: VelocityBridge
     private var placeholder: AutoCloseable? = null
@@ -64,6 +61,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             placeholder = runCatching {
                 OnAirPlaceholder(plugin, this, ownership).also {
                     check(it.register()) { "PlaceholderAPI 확장 등록에 실패했습니다." }
+                    plugin.logger.info("PlaceholderAPI 확장이 등록되었습니다.")
                 }
             }.onFailure { plugin.logger.warning("PlaceholderAPI 연동 초기화에 실패했습니다: ${it.message}") }
                 .getOrNull()
@@ -72,19 +70,27 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         plugin.logger.info("OnAir runtime started.")
     }
 
-    private fun createChzzkClient(): ChzzkClient {
+    private fun createChzzkClient(): Chzzk {
         val config = plugin.config
-        val builder = ChzzkClientBuilder(config.getString("chzzk.client.id"), config.getString("chzzk.client.secret"))
-        val access = config.getString("chzzk.api.accessToken").orEmpty()
-        val refresh = config.getString("chzzk.api.refreshToken").orEmpty()
-        val ses = config.getString("chzzk.cookie.ses").orEmpty()
-        val aut = config.getString("chzzk.cookie.aut").orEmpty()
+        val clientId = config.getString("chzzk.client.id").orEmpty()
+        val clientSecret = config.getString("chzzk.client.secret").orEmpty()
+        val accessToken = config.getString("chzzk.api.accessToken").orEmpty()
+        val refreshToken = config.getString("chzzk.api.refreshToken").orEmpty()
+        val nidSes = config.getString("chzzk.cookie.ses").orEmpty()
+        val nidAut = config.getString("chzzk.cookie.aut").orEmpty()
         val naverId = config.getString("chzzk.naver.id").orEmpty()
         val naverPassword = config.getString("chzzk.naver.pw").orEmpty()
-        if (access.isNotBlank() && refresh.isNotBlank()) builder.withLoginAdapter(ChzzkSimpleUserLoginAdapter(access, refresh))
-        if (ses.isNotBlank() && aut.isNotBlank()) builder.withLoginAdapter(ChzzkLegacyLoginAdapter(aut, ses))
-        if (naverId.isNotBlank() && naverPassword.isNotBlank()) builder.withLoginAdapter(NaverAutologinAdapter(naverId, naverPassword))
-        return builder.build()
+
+        if (naverId.isNotBlank() || naverPassword.isNotBlank()) {
+            plugin.logger.warning("chzzk4k는 네이버 ID/비밀번호 자동 로그인을 지원하지 않습니다. OAuth 토큰 또는 NID_AUT/NID_SES 쿠키를 설정해 주세요.")
+        }
+
+        return Chzzk {
+            debug = settings.debug
+            if (clientId.isNotBlank() && clientSecret.isNotBlank()) apiKey(clientId, clientSecret)
+            if (accessToken.isNotBlank()) oauth(accessToken, refreshToken.takeIf(String::isNotBlank))
+            if (nidAut.isNotBlank() && nidSes.isNotBlank()) cookies(nidAut, nidSes)
+        }
     }
 
     fun connect(player: Player, platform: StreamingPlatform, channelId: String, displayHint: String = ""): CompletableFuture<StreamIdentity> {
@@ -180,12 +186,12 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
     private fun validateChzzk(channelId: String) {
         if (!settings.chzzkTagRequired && !settings.chzzkTitleRequired) return
-        val live = chzzk.fetchLiveStatus(channelId).get()
+        val live = runBlocking { chzzk.lives.status(channelId) }
         if (settings.chzzkTagRequired && settings.chzzkTagKeyword !in live.tags) {
             error("치지직 방송 태그에 필수 키워드가 없습니다. 현재 태그: ${live.tags.joinToString()}")
         }
-        if (settings.chzzkTitleRequired && !live.title.contains(settings.chzzkTitleKeyword)) {
-            error("치지직 방송 제목에 필수 키워드가 없습니다. 현재 제목: ${live.title}")
+        if (settings.chzzkTitleRequired && !live.liveTitle.orEmpty().contains(settings.chzzkTitleKeyword)) {
+            error("치지직 방송 제목에 필수 키워드가 없습니다. 현재 제목: ${live.liveTitle.orEmpty()}")
         }
     }
 
@@ -235,7 +241,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         if (::velocity.isInitialized) velocity.close()
         messages.close()
         if (::chzzk.isInitialized) {
-            runCatching { chzzk.javaClass.methods.firstOrNull { it.name in setOf("close", "shutdown") && it.parameterCount == 0 }?.invoke(chzzk) }
+            runCatching { chzzk.close() }
         }
         plugin.logger.info("OnAir runtime stopped.")
     }

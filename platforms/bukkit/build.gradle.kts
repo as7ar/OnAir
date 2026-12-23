@@ -15,6 +15,7 @@ dependencies {
     compileOnly(libs.bstats)
     compileOnly(libs.skript)
     compileOnly(libs.placeholderapi)
+    implementation(libs.chzzk4k.chat)
     implementation(libs.adventure.minimessage)
 }
 

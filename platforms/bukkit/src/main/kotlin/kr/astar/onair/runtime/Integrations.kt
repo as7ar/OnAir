@@ -2,7 +2,7 @@ package kr.astar.onair.runtime
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion
 import org.bukkit.Bukkit
-import org.bukkit.entity.Player
+import org.bukkit.OfflinePlayer
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.plugin.messaging.PluginMessageListener
 import java.nio.charset.StandardCharsets
@@ -16,21 +16,27 @@ internal class OnAirPlaceholder(
     override fun getIdentifier() = "onair"
     override fun getAuthor() = "AS7AR"
     override fun getVersion() = plugin.description.version
-    override fun persist() = false
+    override fun persist() = true
 
     override fun close() {
         unregister()
     }
 
-    override fun onPlaceholderRequest(player: Player?, params: String): String? {
-        if (player == null) return null
-        if (params.equals("connection", true)) return runtime.connections(player.uniqueId).joinToString(",") { it.platform.name }
+    override fun onRequest(player: OfflinePlayer?, params: String): String? {
         if (params.startsWith("check_connection_", true)) {
-            return ownership.owner(params.substring("check_connection_".length))?.toString() ?: "false"
+            val channelId = params.substring("check_connection_".length)
+            return ownership.owner(channelId)?.toString() ?: "false"
         }
-        val match = Regex("(youtube|toonation|chzzk|twitch|soop|weflab)_(id|display)", RegexOption.IGNORE_CASE).matchEntire(params) ?: return null
+
+        val playerId = player?.uniqueId ?: return null
+        if (params.equals("connection", true)) {
+            return runtime.connections(playerId).joinToString(",") { it.platform.name }
+        }
+
+        val match = Regex("(youtube|toonation|chzzk|twitch|soop|weflab)_(id|display)", RegexOption.IGNORE_CASE)
+            .matchEntire(params) ?: return null
         val platform = StreamingPlatform.parse(match.groupValues[1]) ?: return ""
-        val identity = runtime.identity(player.uniqueId, platform) ?: return ""
+        val identity = runtime.identity(playerId, platform) ?: return ""
         return if (match.groupValues[2].equals("id", true)) identity.channelId else identity.displayName
     }
 }
@@ -51,7 +57,7 @@ internal class VelocityBridge(
         runCatching { plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL) }
     }
 
-    override fun onPluginMessageReceived(channel: String, carrier: Player, message: ByteArray) {
+    override fun onPluginMessageReceived(channel: String, carrier: org.bukkit.entity.Player, message: ByteArray) {
         if (channel != CHANNEL) return
         val parts = String(message, StandardCharsets.UTF_8).split(";")
         if (parts.isEmpty()) return
