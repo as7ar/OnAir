@@ -12,7 +12,7 @@ skript = "2.17.2"
 anvilgui = "1.10.6-SNAPSHOT"
 adventure-minimessage = "5.2.0"
 fruit = "0.6.1"
-fassionfruit-plugin = "0.5.0"
+fassionfruit-plugin = "0.6.1"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
