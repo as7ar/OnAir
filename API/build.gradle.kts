@@ -1,20 +1,23 @@
 plugins {
     kotlin("jvm")
-    id("com.gradleup.shadow")
-    id("java")
+    `java-library`
 }
 
 group = rootProject.group
 version = rootProject.version
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
-    compileOnly("org.jetbrains.kotlin:kotlin-stdlib-jdk8")
-}
-
-kotlin {
-    jvmToolchain(25)
+    api(libs.twitch4j)
+    api(libs.chzzk4j)
+    api(libs.cime4j)
+    api(libs.slf4j)
+    api(libs.jsoup)
+    api(libs.selenium)
+    api(libs.webdrivermanager)
+    api(libs.gson)
+    api(libs.google.api.client)
+    api(libs.google.oauth.client)
+    api(libs.youtube.api)
+    api(libs.google.http.jackson)
+    api(libs.okhttp)
 }

@@ -1,26 +1,21 @@
 plugins {
-    alias(libs.plugins.kotlin.jvm)
-    alias(libs.plugins.shadow)
+    kotlin("jvm")
+    id("com.gradleup.shadow")
 }
 
 group = rootProject.group
 version = rootProject.version
 
 dependencies {
-    compileOnly(libs.paper.api)
-
     implementation(project(":API"))
     implementation(project(":common"))
 
+    compileOnly(libs.paper.api)
     compileOnly(libs.anvilgui)
     compileOnly(libs.bstats)
     compileOnly(libs.skript)
-    implementation(libs.placeholderapi)
+    compileOnly(libs.placeholderapi)
     implementation(libs.adventure.minimessage)
-}
-
-kotlin {
-    jvmToolchain(21)
 }
 
 tasks.processResources {
@@ -33,18 +28,15 @@ tasks.processResources {
 }
 
 tasks.shadowJar {
-    minimize {
-        exclude("kr.astar.*")
-    }
     archiveFileName.set("OnAir-${version}.jar")
-    archiveClassifier.set("all")
     mergeServiceFiles()
     dependencies {
-        include(dependency("net.wesjd:anvilgui:1.10.6-SNAPSHOT"))
         include(project(":API"))
+        include(project(":common"))
+        include(dependency("com.github.as7ar:cime4j:.*"))
     }
 }
 
 tasks.build {
-    dependsOn("shadowJar")
+    dependsOn(tasks.shadowJar)
 }

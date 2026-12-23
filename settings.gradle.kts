@@ -1,5 +1,3 @@
-import org.gradle.kotlin.dsl.maven
-
 rootProject.name = "onair"
 
 include(
@@ -10,11 +8,6 @@ include(
 )
 
 dependencyResolutionManagement {
-    versionCatalogs {
-        create("libs") {
-            from(files("gradle/libsversion.toml"))
-        }
-    }
     repositories {
         mavenCentral()
         gradlePluginPortal()
@@ -24,7 +17,7 @@ dependencyResolutionManagement {
         maven("https://repo.extendedclip.com/content/repositories/placeholderapi/")
         maven("https://repo.codemc.io/repository/maven-snapshots/")
         maven("https://repo.skriptlang.org/releases")
-        maven { url = uri("https://repo.gradle.org/gradle/repo") }
+        maven("https://repo.gradle.org/gradle/repo")
         maven("https://hub.spigotmc.org/nexus/content/repositories/snapshots/")
     }
 }

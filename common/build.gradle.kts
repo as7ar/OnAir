@@ -1,14 +1,6 @@
 plugins {
-    id("java")
+    kotlin("jvm")
 }
 
 group = "${rootProject.group}.common"
 version = rootProject.version
-
-repositories {
-    mavenCentral()
-}
-
-dependencies {
-
-}
