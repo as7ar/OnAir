@@ -12,12 +12,13 @@ skript = "2.17.2"
 anvilgui = "1.10.6-SNAPSHOT"
 adventure-minimessage = "5.2.0"
 fruit = "0.6.1"
+fassionfruit-plugin = "0.5.0"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-kapt = { id = "org.jetbrains.kotlin.kapt", version.ref = "kotlin" }
 shadow = { id = "com.gradleup.shadow", version.ref = "shadow" }
-fassionfruit = { id = "io.github.fassionfruit", version.ref = "fruit" }
+fassionfruit = { id = "io.github.fassionfruit", version.ref = "fassionfruit-plugin" }
 
 [libraries]
 chzzk4k-chat = { module = "io.github.mrjimin:chzzk4k-chat", version.ref = "chzzk4k" }
@@ -30,5 +31,5 @@ bstats = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
 skript = { module = "com.github.SkriptLang:Skript", version.ref = "skript" }
 anvilgui = { module = "net.wesjd:anvilgui", version.ref = "anvilgui" }
 adventure-minimessage = { module = "net.kyori:adventure-text-minimessage", version.ref = "adventure-minimessage" }
-fruit = { module = "io.github.fassionfruit:core", version.ref="fruit" }
-fruit-kotlin = { module = "io.github.fassionfruit:kotlin-dsl", version.ref="fruit" }
+fruit = { module = "io.github.fassionfruit:core", version.ref = "fruit" }
+fruit-kotlin = { module = "io.github.fassionfruit:kotlin-dsl", version.ref = "fruit" }
