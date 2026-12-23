@@ -9,7 +9,6 @@ version = rootProject.version
 dependencies {
     api(libs.twitch4j)
     api(libs.chzzk4j)
-    api(libs.cime4j)
     api(libs.slf4j)
     api(libs.jsoup)
     api(libs.selenium)
