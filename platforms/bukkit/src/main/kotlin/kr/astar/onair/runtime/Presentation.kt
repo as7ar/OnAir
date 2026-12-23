@@ -185,7 +185,7 @@ internal fun formatMessage(
 ): Component {
     val mini = MiniMessage.miniMessage()
     val formatted = template.replace(
-        Regex("""\\{(?!ch\\}|plat\\}|nick\\}|msg\\}|paid\\})[^}]*\\}|:[^:]+:"""),
+        Regex("""\{(?!ch\}|plat\}|nick\}|msg\}|paid\})[^}]*\}|:[^:]+:"""),
         "{emoticon}"
     )
 
