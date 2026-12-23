@@ -39,7 +39,8 @@ internal class YamlStore(private val file: File) {
 internal data class PlayerPreferences(
     val chatEnabled: Boolean = true,
     val donationEnabled: Boolean = true,
-    val audience: NotificationAudience = NotificationAudience.OWNER
+    val audience: NotificationAudience = NotificationAudience.OWNER,
+    val hudPosition: String = "LEFT"
 )
 
 internal class PlayerRepository(private val folder: File) {
@@ -53,7 +54,10 @@ internal class PlayerRepository(private val folder: File) {
             runCatching {
                 val value = config.getString("preferences.audience") ?: config.getString("user.alert.target", "STREAMER")
                 if (value.equals("EVERYONE", true)) NotificationAudience.SERVER else NotificationAudience.valueOf(value!!.uppercase())
-            }.getOrDefault(NotificationAudience.OWNER)
+            }.getOrDefault(NotificationAudience.OWNER),
+            config.getString("preferences.hud-position", "LEFT")
+                ?.uppercase()
+                ?.takeIf { it in setOf("LEFT", "CENTER", "RIGHT") } ?: "LEFT"
         )
     }
 

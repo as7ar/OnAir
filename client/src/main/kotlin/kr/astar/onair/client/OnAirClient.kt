@@ -27,6 +27,7 @@ object OnAirClient : ClientModInitializer {
     private var durationSeconds = 8
     private var backgroundOpacity = 55
     private var backgroundColor = 0x000000
+    private var horizontalPosition = 0
 
     private fun addEntry(message: Component, title: Component?) {
         entries.addLast(Entry(message, title, System.currentTimeMillis()))
@@ -53,6 +54,7 @@ object OnAirClient : ClientModInitializer {
                             durationSeconds = input.readInt().coerceIn(1, 120)
                             backgroundOpacity = input.readInt().coerceIn(0, 100)
                             backgroundColor = input.readInt() and 0xFFFFFF
+                            horizontalPosition = input.readInt().coerceIn(0, 2)
                         }
                         3 -> {
                             val message = parseLegacy(input.readUTF())
@@ -80,7 +82,6 @@ object OnAirClient : ClientModInitializer {
             if (!enabled || entries.isEmpty()) return@addLast
             val font = Minecraft.getInstance().font
             val visible: List<Entry> = entries.toList().takeLast(maxLines)
-            val x = 6
             var y = 6
             val width = visible.maxOfOrNull { entry ->
                 maxOf(
@@ -88,6 +89,12 @@ object OnAirClient : ClientModInitializer {
                     entry.title?.let { font.width(it.visualOrderText) } ?: 0
                 )
             }?.coerceAtMost(260) ?: 0
+            val screenWidth = Minecraft.getInstance().window.guiScaledWidth
+            val x = when (horizontalPosition) {
+                1 -> (screenWidth - width - 12) / 2
+                2 -> screenWidth - width - 18
+                else -> 6
+            }.coerceAtLeast(6)
 
             visible.forEach { entry ->
                 val lineCount = if (entry.title == null) 1 else 2
@@ -143,7 +150,9 @@ object OnAirClient : ClientModInitializer {
                 val formatting = ChatFormatting.getByCode(code)
                 style = when {
                     formatting == ChatFormatting.RESET -> Style.EMPTY
-                    formatting != null && formatting.color != null -> Style.EMPTY.withColor(formatting)
+                    formatting != null && formatting in ChatFormatting.entries.filter {
+                        it.ordinal <= ChatFormatting.WHITE.ordinal
+                    } -> Style.EMPTY.withColor(formatting)
                     formatting == ChatFormatting.BOLD -> style.withBold(true)
                     formatting == ChatFormatting.ITALIC -> style.withItalic(true)
                     formatting == ChatFormatting.UNDERLINE -> style.withUnderlined(true)

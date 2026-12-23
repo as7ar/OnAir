@@ -136,6 +136,20 @@ private class UserCommand(
                 runtime.updatePreference(player.uniqueId, "preferences.donations", enabled)
                 messages.sendRaw(player, if (enabled) "<green>후원 알림을 켰습니다.</green>" else "<yellow>후원 알림을 껐습니다.</yellow>")
             }
+            "HUD위치" -> {
+                val position = when (value) {
+                    "좌", "왼쪽", "left" -> "LEFT"
+                    "중", "중앙", "center" -> "CENTER"
+                    "우", "오른쪽", "right" -> "RIGHT"
+                    else -> null
+                }
+                if (position == null) {
+                    messages.sendRaw(player, "<red>HUD 위치는 좌, 중, 우 중 하나로 입력해야 합니다.</red>")
+                    return
+                }
+                runtime.updateHudPosition(player, position)
+                messages.sendRaw(player, "<green>클라이언트 HUD 위치를 ${when (position) { "LEFT" -> "왼쪽"; "CENTER" -> "중앙"; else -> "오른쪽" }}으로 변경했습니다.</green>")
+            }
             "메세지대상" -> {
                 if (value !in setOf("전체", "스트리머만")) {
                     help(player, "command.oa.help")
@@ -173,13 +187,14 @@ private class UserCommand(
             1 -> listOf("등록", "등록해제", "정보", "설정", "도움말")
             2 -> when (args[0]) {
                 "등록", "등록해제" -> platforms
-                "설정" -> listOf("채팅알림", "후원알림", "메세지대상", "채널이름")
+                "설정" -> listOf("채팅알림", "후원알림", "메세지대상", "채널이름", "HUD위치")
                 else -> emptyList()
             }
             3 -> when (args[0]) {
                 "설정" -> when (args[1]) {
                     "채팅알림", "후원알림" -> listOf("켜기", "끄기")
                     "메세지대상" -> listOf("스트리머만", "전체")
+                    "HUD위치" -> listOf("좌", "중", "우")
                     "채널이름" -> platforms
                     else -> emptyList()
                 }

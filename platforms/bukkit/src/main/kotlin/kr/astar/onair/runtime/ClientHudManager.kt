@@ -14,7 +14,10 @@ import java.io.DataOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-internal class ClientHudManager(private val plugin: JavaPlugin) : PluginMessageListener, Listener {
+internal class ClientHudManager(
+    private val plugin: JavaPlugin,
+    private val players: PlayerRepository
+) : PluginMessageListener, Listener {
     private val clients = ConcurrentHashMap.newKeySet<UUID>()
     private val legacy = LegacyComponentSerializer.legacySection()
 
@@ -83,9 +86,21 @@ internal class ClientHudManager(private val plugin: JavaPlugin) : PluginMessageL
             writeInt(config.getInt("클라이언트 HUD.표시-시간", 8).coerceIn(1, 120))
             writeInt(config.getInt("클라이언트 HUD.배경-투명도", 55).coerceIn(0, 100))
             writeInt(backgroundColor)
+            writeInt(
+                when (players.preferences(player.uniqueId).hudPosition) {
+                    "CENTER" -> 1
+                    "RIGHT" -> 2
+                    else -> 0
+                }
+            )
         }
         runCatching { player.sendPluginMessage(plugin, CHANNEL, data) }
             .onFailure { plugin.logger.fine("클라이언트 HUD 설정 전송 실패: ${it.message}") }
+    }
+
+    fun updatePosition(player: Player, position: String) {
+        players.update(player.uniqueId, "preferences.hud-position", position)
+        sendSettings(player)
     }
 
     private fun packet(type: Int, write: DataOutputStream.() -> Unit): ByteArray {

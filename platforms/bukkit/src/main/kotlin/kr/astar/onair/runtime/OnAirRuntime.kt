@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicLong
 internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private val settings = RuntimeSettings(plugin)
     private val messages = MessageCatalog(plugin)
-    private val clientHud = ClientHudManager(plugin)
     private val players = PlayerRepository(plugin.dataFolder.resolve("userdata"))
+    private val clientHud = ClientHudManager(plugin, players)
     private val ownership = ChannelOwnershipRepository(plugin.dataFolder.resolve("connection"))
     private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
     private val claimedChannels = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, Set<String>>()
@@ -251,6 +251,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     fun connections(playerId: UUID) = players.connections(playerId)
     fun preferences(playerId: UUID) = players.preferences(playerId)
     fun updatePreference(playerId: UUID, path: String, value: Any?) = players.update(playerId, path, value)
+    fun updateHudPosition(player: Player, position: String) = clientHud.updatePosition(player, position)
     fun identity(playerId: UUID, platform: StreamingPlatform) = players.channel(playerId, platform)
     fun owner(channelId: String) = ownership.owner(channelId)
 

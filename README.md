@@ -49,5 +49,5 @@ on streaming disconnection:
 | name |  content  |  url  |
 |---|---|---|
 |   stream- rs| native code  | https://github.com/mrjimin/streaming-rs  |
-|   chzzkbridge|  onair mods |   https://github.com/mrjimin/chzzkbridge|
+|   chzzkbridge|  onair mods | https://github.com/mrjimin/chzzkbridge|
 
