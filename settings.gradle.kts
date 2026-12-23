@@ -1,10 +1,19 @@
+pluginManagement {
+    repositories {
+        maven("https://maven.fabricmc.net/")
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
 rootProject.name = "onair"
 
 include(
     ":onair-api",
     ":common",
     ":platforms:bukkit",
-    ":platforms:velocity"
+    ":platforms:velocity",
+    ":client"
 )
 
 dependencyResolutionManagement {

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "onair",
+  "version": "2.0.0",
+  "name": "OnAir",
+  "description": "OnAir donation HUD client mod",
+  "environment": "client",
+  "entrypoints": {
+    "client": [{ "adapter": "kotlin", "value": "kr.astar.onair.client.OnAirClient" }]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4.1",
+    "java": ">=25",
+    "fabric-api": "*",
+    "fabric-language-kotlin": "*"
+  }
+}

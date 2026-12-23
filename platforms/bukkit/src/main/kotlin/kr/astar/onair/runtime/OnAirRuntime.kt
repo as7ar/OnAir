@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private val settings = RuntimeSettings(plugin)
     private val messages = MessageCatalog(plugin)
+    private val clientHud = ClientHudBridge(plugin)
     private val players = PlayerRepository(plugin.dataFolder.resolve("userdata"))
     private val ownership = ChannelOwnershipRepository(plugin.dataFolder.resolve("connection"))
     private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
@@ -46,6 +47,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         plugin.saveResource("locale/locales.list", false)
         plugin.saveResource("command.yml", false)
         messages.load()
+        clientHud.register()
         chzzk = createChzzkClient()
         adapters = AdapterRegistry(listOf(
             ChzzkAdapter(chzzk),
@@ -63,7 +65,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         if (Bukkit.getPluginManager().getPlugin("PlaceholderAPI") != null) {
             placeholder = runCatching {
                 OnAirPlaceholder(plugin, this, ownership).also {
-                    check(it.register()) { "PlaceholderAPI 확장 등록에 실패했습니다." }
+                    check(it.register()) { "PlaceholderAPI 확장이 등록되지 못했습니다." }
                     plugin.logger.info("PlaceholderAPI 확장이 등록되었습니다.")
                 }
             }.onFailure { plugin.logger.warning("PlaceholderAPI 연동 초기화에 실패했습니다: ${it.message}") }
@@ -92,6 +94,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             "<gradient:#E7B0B0:#BA4242>Version ${plugin.description.version} | ${plugin.description.authors.joinToString(", ")}</gradient>"
         ))
     }
+
     private fun createChzzkClient(): Chzzk {
         val config = plugin.config
         val clientId = config.getString("chzzk.client.id").orEmpty()
@@ -261,6 +264,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         placeholder?.close()
         placeholder = null
         if (::velocity.isInitialized) velocity.close()
+        clientHud.close()
         messages.close()
         if (::chzzk.isInitialized) {
             runCatching { chzzk.close() }
@@ -290,10 +294,12 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             val preference = players.preferences(ownerId)
             if (preference.donationEnabled) {
                 val formatted = formatMessage(settings.donationFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)
-                if (settings.donationTitleEnabled) {
-                    player.showTitle(Title.title(Component.empty(), formatMessage(settings.donationTitleFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)))
-                }
+                val title = if (settings.donationTitleEnabled) {
+                    formatMessage(settings.donationTitleFormat, settings, platform, identity?.displayName.orEmpty(), resolvedName, content, amount)
+                } else null
+                if (title != null) player.showTitle(Title.title(Component.empty(), title))
                 deliver(player, preference.audience, formatted)
+                clientHud.sendDonation(player, preference.audience, formatted, title)
                 executeDonationCommand(player, payload)
             }
             Bukkit.getPluginManager().callEvent(StreamDonationEvent(player, payload))

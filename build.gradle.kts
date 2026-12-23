@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.kapt) apply false
     alias(libs.plugins.shadow) apply false
     alias(libs.plugins.fassionfruit) apply false
+    id("net.fabricmc.fabric-loom") version "1.20-SNAPSHOT" apply false
     id("eclipse")
     id("org.jetbrains.gradle.plugin.idea-ext") version "1.4.1"
 }

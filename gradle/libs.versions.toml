@@ -11,6 +11,7 @@ bstats = "3.1.0"
 skript = "2.17.2"
 anvilgui = "1.10.6-SNAPSHOT"
 adventure-minimessage = "5.2.0"
+adventure-legacy = "5.2.0"
 fruit = "0.6.1"
 fassionfruit-plugin = "0.6.1"
 
@@ -31,5 +32,6 @@ bstats = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
 skript = { module = "com.github.SkriptLang:Skript", version.ref = "skript" }
 anvilgui = { module = "net.wesjd:anvilgui", version.ref = "anvilgui" }
 adventure-minimessage = { module = "net.kyori:adventure-text-minimessage", version.ref = "adventure-minimessage" }
+adventure-legacy = { module = "net.kyori:adventure-text-serializer-legacy", version.ref = "adventure-legacy" }
 fruit = { module = "io.github.fassionfruit:core", version.ref = "fruit" }
 fruit-kotlin = { module = "io.github.fassionfruit:kotlin-dsl", version.ref = "fruit" }

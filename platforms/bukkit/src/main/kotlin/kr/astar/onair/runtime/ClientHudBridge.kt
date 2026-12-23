@@ -1,0 +1,85 @@
+package kr.astar.onair.runtime
+
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+import org.bukkit.Bukkit
+import org.bukkit.entity.Player
+import org.bukkit.event.EventHandler
+import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.plugin.java.JavaPlugin
+import org.bukkit.plugin.messaging.PluginMessageListener
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+internal class ClientHudBridge(private val plugin: JavaPlugin) : PluginMessageListener, Listener {
+    private val clients = ConcurrentHashMap.newKeySet<UUID>()
+    private val legacy = LegacyComponentSerializer.legacySection()
+
+    fun register() {
+        plugin.server.messenger.registerIncomingPluginChannel(plugin, CHANNEL, this)
+        plugin.server.messenger.registerOutgoingPluginChannel(plugin, CHANNEL)
+        Bukkit.getPluginManager().registerEvents(this, plugin)
+    }
+
+    fun close() {
+        clients.clear()
+        runCatching { plugin.server.messenger.unregisterIncomingPluginChannel(plugin, CHANNEL, this) }
+        runCatching { plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL) }
+    }
+
+    override fun onPluginMessageReceived(channel: String, player: Player, message: ByteArray) {
+        if (channel != CHANNEL || message.isEmpty() || message[0].toInt() != HELLO) return
+        clients.add(player.uniqueId)
+        sendSettings(player)
+    }
+
+    @EventHandler
+    fun onQuit(event: PlayerQuitEvent) {
+        clients.remove(event.player.uniqueId)
+    }
+
+    fun sendDonation(player: Player, audience: NotificationAudience, message: Component, title: Component?) {
+        val recipients = if (audience == NotificationAudience.SERVER) Bukkit.getOnlinePlayers() else listOf(player)
+        val packet = packet(DONATION) {
+            writeUTF(legacy.serialize(message).take(MAX_TEXT))
+            writeUTF(title?.let(legacy::serialize)?.take(MAX_TEXT).orEmpty())
+        }
+        recipients.filter { it.uniqueId in clients }.forEach { recipient ->
+            sendSettings(recipient)
+            runCatching { recipient.sendPluginMessage(plugin, CHANNEL, packet) }
+                .onFailure { plugin.logger.fine("클라이언트 HUD 전송 실패: ${it.message}") }
+        }
+    }
+
+    private fun sendSettings(player: Player) {
+        val config = plugin.config
+        val data = packet(SETTINGS) {
+            writeBoolean(config.getBoolean("클라이언트 HUD.활성화", true))
+            writeInt(config.getInt("클라이언트 HUD.최대-줄", 5).coerceIn(1, 20))
+            writeInt(config.getInt("클라이언트 HUD.표시-시간", 8).coerceIn(1, 120))
+            writeInt(config.getInt("클라이언트 HUD.배경-투명도", 55).coerceIn(0, 100))
+        }
+        runCatching { player.sendPluginMessage(plugin, CHANNEL, data) }
+            .onFailure { plugin.logger.fine("클라이언트 HUD 설정 전송 실패: ${it.message}") }
+    }
+
+    private fun packet(type: Int, write: DataOutputStream.() -> Unit): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeByte(type)
+            write(out)
+        }
+        return bytes.toByteArray()
+    }
+
+    companion object {
+        private const val CHANNEL = "onair:hud"
+        private const val HELLO = 1
+        private const val SETTINGS = 2
+        private const val DONATION = 3
+        private const val MAX_TEXT = 16_000
+    }
+}

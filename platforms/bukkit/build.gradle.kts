@@ -18,6 +18,7 @@ dependencies {
     compileOnly(libs.placeholderapi)
     implementation(libs.chzzk4k.chat)
     implementation(libs.adventure.minimessage)
+    implementation(libs.adventure.legacy)
 }
 
 tasks.processResources {
