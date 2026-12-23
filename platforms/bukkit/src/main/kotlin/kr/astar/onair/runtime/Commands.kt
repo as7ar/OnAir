@@ -4,6 +4,7 @@ import org.bukkit.Bukkit
 import org.bukkit.command.CommandMap
 import org.bukkit.command.CommandSender
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.title.Title
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.audience.Audience
 import org.bukkit.command.defaults.BukkitCommand
@@ -42,7 +43,7 @@ internal class RuntimeCommandRegistry(
             adminName,
             config.getStringList("command.oadmin.aliases"),
             config.getString("command.oadmin.description", "OnAir 관리자 명령어") ?: "OnAir 관리자 명령어",
-            plugin, messages, runtime, players
+            plugin, messages, settings, runtime, players
         )
         registered.forEach { commandMap.register(plugin.name.lowercase(), it) }
     }
@@ -197,6 +198,7 @@ private class AdminCommand(
     description: String,
     private val plugin: JavaPlugin,
     private val messages: MessageCatalog,
+    private val settings: RuntimeSettings,
     private val runtime: OnAirRuntime,
     private val players: PlayerRepository
 ) : BukkitCommand(name, description, "/$name", aliases) {
@@ -243,9 +245,17 @@ private class AdminCommand(
                 )
                 fun render(template: String) = replacements.entries.fold(template) { value, entry -> value.replace(entry.key, entry.value) }
                 if (plugin.config.getBoolean("후원.타이틀표시", true)) {
-                    target.sendTitle("", render(plugin.config.getString("후원.타이틀형식") ?: "&e{paid}&f원 후원!").replace('&', '§'))
+                    val title = formatMessage(
+                        plugin.config.getString("후원.타이틀형식") ?: "<yellow>{paid}</yellow><white>원 후원!</white>",
+                        settings, StreamingPlatform.CHZZK, "UNKNOWN", "(익명)", "test", amount, "TEST"
+                    )
+                    target.showTitle(Title.title(Component.empty(), title))
                 }
-                messages.sendRaw(target, render(plugin.config.getString("후원.형식") ?: "&e{paid}원 테스트 후원"))
+                val message = formatMessage(
+                    plugin.config.getString("후원.형식") ?: "<yellow>{paid}원</yellow> 테스트 후원",
+                    settings, StreamingPlatform.CHZZK, "UNKNOWN", "(익명)", "test", amount, "TEST"
+                )
+                target.sendMessage(message)
                 val configured = plugin.config.getString("후원이벤트.${amount.toInt()}")
                 if (!configured.isNullOrBlank() && configured != "(console:)명령어") {
                     val command = render(configured)
