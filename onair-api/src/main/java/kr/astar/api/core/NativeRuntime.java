@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 public final class NativeRuntime {
     private static final Set<NativeSession> SESSIONS = ConcurrentHashMap.newKeySet();
     private static volatile OnAirNative library;
+    private static volatile boolean stopped;
 
     private NativeRuntime() {
     }
@@ -22,9 +23,27 @@ public final class NativeRuntime {
         OnAirNative loaded = library;
         if (loaded != null) return loaded;
         synchronized (NativeRuntime.class) {
-            if (library == null) library = FFM.load(OnAirNative.class);
+            if (library == null) library = load();
             return library;
         }
+    }
+
+    private static OnAirNative load() {
+        try {
+            return FFM.load(OnAirNative.class);
+        } catch (RuntimeException | LinkageError error) {
+            throw new NativeException("library", "OnAir native library could not be loaded for "
+                    + System.getProperty("os.name") + " " + System.getProperty("os.arch") + ": " + error.getMessage());
+        }
+    }
+
+    private static void ensureRunning() {
+        if (stopped) throw new NativeException("shutdown", "OnAir native runtime is shut down");
+    }
+
+    /** Allows sessions again after {@link #shutdown()}. */
+    public static synchronized void start() {
+        stopped = false;
     }
 
     private static String take(MemorySegment pointer) {
@@ -37,6 +56,7 @@ public final class NativeRuntime {
     }
 
     public static JsonElement call(JsonObject request) {
+        ensureRunning();
         String response = take(library().call(request.toString()));
         if (response == null) throw new NativeException("runtime", "native call failed");
         JsonObject body = JsonParser.parseString(response).getAsJsonObject();
@@ -45,7 +65,8 @@ public final class NativeRuntime {
         throw new NativeException(error.get("code").getAsString(), error.get("message").getAsString());
     }
 
-    public static NativeSession open(JsonObject config, Consumer<JsonObject> handler) {
+    public static synchronized NativeSession open(JsonObject config, Consumer<JsonObject> handler) {
+        ensureRunning();
         long id = library().open(config.toString());
         if (id == 0) throw new NativeException("runtime", "failed to open session");
         NativeSession session = new NativeSession(id, handler);
@@ -64,12 +85,16 @@ public final class NativeRuntime {
         library().close(session.id());
     }
 
+    static void forget(NativeSession session) {
+        SESSIONS.remove(session);
+    }
+
     public static synchronized void shutdown() {
+        stopped = true;
         if (library == null) return;
-        for (NativeSession session : Set.copyOf(SESSIONS)) {
-            session.close();
-            session.await();
-        }
+        Set<NativeSession> open = Set.copyOf(SESSIONS);
+        open.forEach(NativeSession::close);
+        open.forEach(NativeSession::await);
         library.shutdown();
     }
 }

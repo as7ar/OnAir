@@ -13,6 +13,8 @@ import kr.astar.api.utubeLiv.exception.NoSuchVideo;
 import kr.astar.api.utubeLiv.exception.NullLiveChatId;
 import kr.astar.api.utubeLiv.listener.YouTubeEventListener;
 
+import java.io.IOException;
+import java.security.GeneralSecurityException;
 import java.util.List;
 
 public class Youtube {
@@ -22,7 +24,7 @@ public class Youtube {
     private final List<YouTubeEventListener> listeners;
     private final NativeSession session;
 
-    public Youtube(YouTubeBuilder builder) {
+    public Youtube(YouTubeBuilder builder) throws GeneralSecurityException, IOException {
         this.apiKey = builder.API_KEY;
         this.videoId = builder.VIDEO_ID;
         this.debug = builder.isDebug;

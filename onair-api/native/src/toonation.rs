@@ -88,3 +88,19 @@ pub async fn run(config: Value, events: Events) {
     })
     .await
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{sink, wait_for};
+
+    #[test]
+    fn parses_donation_and_ignores_other_frames() {
+        let (events, receiver) = sink();
+        let mut alerts = Alerts(events);
+        alerts.on_text("not json");
+        alerts.on_text(r#"{"code":1}"#);
+        alerts.on_text(r#"{"content":{"account":"a","name":"닉","message":"🎉","amount":1000}}"#);
+        assert_eq!(wait_for(&receiver, "donation")["amount"], 1000);
+    }
+}

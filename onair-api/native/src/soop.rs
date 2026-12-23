@@ -8,7 +8,7 @@ const PREFIX: &str = "\u{1b}\t";
 
 /// Frames one SOOP chat packet.
 fn packet(command: &str, data: &str) -> String {
-    format!("{PREFIX}{command}{:06}00{data}", data.chars().count())
+    format!("{PREFIX}{command}{:06}00{data}", data.len())
 }
 
 /// Fetches the live broadcast information of a streamer.
@@ -30,6 +30,9 @@ pub async fn live(config: &Value) -> Result<Value, String> {
         ]);
     let body = net::fetch_json(request).await?;
     let channel = &body["CHANNEL"];
+    if !channel.is_object() {
+        return Err("channel: missing".to_string());
+    }
     if text(&channel["CHDOMAIN"]).is_empty() {
         return Err("offline: channel is not live".to_string());
     }
@@ -121,6 +124,16 @@ impl Protocol for Chat {
     }
 }
 
+impl Drop for Chat {
+    fn drop(&mut self) {
+        for (nickname, queue) in std::mem::take(&mut self.pending) {
+            for donation in queue {
+                self.donate(&donation.user, &nickname, donation.amount, "");
+            }
+        }
+    }
+}
+
 /// Keeps a SOOP chat connection, refreshing broadcast data on every attempt.
 pub async fn run(config: Value, events: Events) {
     let timing = Timing {
@@ -145,4 +158,59 @@ pub async fn run(config: Value, events: Events) {
         net::socket(&url, &timing, &events, &mut chat).await
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{sink, wait_for};
+
+    fn chat(events: Events) -> Chat {
+        Chat { events, streamer: "bj".into(), room: "1".into(), balloon: false, pending: HashMap::new() }
+    }
+
+    fn donation(count: u32) -> String {
+        packet("0018", &format!("\u{c}bj\u{c}uid\u{c}닉\u{c}{count}\u{c}"))
+    }
+
+    #[test]
+    fn length_counts_bytes() {
+        assert_eq!(packet("0005", "한🎉"), "\u{1b}\t000500000700한🎉");
+    }
+
+    #[test]
+    fn pairs_each_donation_once_with_unicode_chat() {
+        let (events, receiver) = sink();
+        let mut chat = chat(events);
+        chat.on_text(&donation(5));
+        chat.on_text(&donation(7));
+        let message = packet("0005", "\u{c}안녕 🎉\u{c}uid\u{c}0\u{c}0\u{c}0\u{c}닉\u{c}");
+        chat.on_text(&message);
+        chat.on_text(&message);
+        chat.on_text(&message);
+        let first = wait_for(&receiver, "donation");
+        assert_eq!((first["amount"].as_i64(), first["message"].as_str()), (Some(500), Some("안녕 🎉")));
+        assert_eq!(wait_for(&receiver, "donation")["amount"], 700);
+        assert_eq!(wait_for(&receiver, "chat")["message"], "안녕 🎉");
+    }
+
+    #[test]
+    fn pending_donation_survives_disconnect() {
+        let (events, receiver) = sink();
+        let mut connection = chat(events);
+        connection.on_text(&donation(3));
+        drop(connection);
+        assert_eq!(wait_for(&receiver, "donation")["amount"], 300);
+    }
+
+    #[test]
+    fn ignores_malformed_packets() {
+        let (events, receiver) = sink();
+        let mut chat = chat(events);
+        for raw in ["", "1", "한글", "\u{1b}\t0018", "\u{1b}\t000500000000"] {
+            chat.on_text(raw);
+        }
+        drop(chat);
+        assert!(receiver.try_iter().all(|event| event.contains("\"chat\"")));
+    }
 }

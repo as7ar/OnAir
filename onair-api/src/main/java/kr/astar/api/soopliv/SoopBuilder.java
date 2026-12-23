@@ -9,6 +9,7 @@ public class SoopBuilder {
     private SoopEventListener listener;
     private String bjid;
     private boolean balloon;
+    private Map<String, String> user;
 
     public SoopBuilder setID(String id) {
         this.bjid = id;
@@ -26,9 +27,11 @@ public class SoopBuilder {
     }
 
     public SoopBuilder setUser(Map<String, String> user) {
+        this.user = user;
         return this;
     }
 
+    // ===== getters (Lombok 제거) =====
     public SoopEventListener getListener() {
         return listener;
     }
@@ -40,8 +43,9 @@ public class SoopBuilder {
     public boolean isBalloon() {
         return balloon;
     }
+    // ================================
 
     public SoopWebSocket build(boolean debug) {
-        return new SoopWebSocket(bjid, balloon, debug, listener);
+        return new SoopWebSocket(bjid, user, balloon, debug, listener);
     }
 }

@@ -41,6 +41,8 @@ struct Page {
 
 impl Protocol for Page {
     fn on_text(&mut self, raw: &str) -> Vec<String> {
+        // text: 40{\"sid\":\"RKvSWkbKA8timc0JCl4G\"}
+        // text
         if raw == "2" {
             return vec!["3".to_string()];
         }
@@ -64,7 +66,7 @@ impl Protocol for Page {
             "uid": text(&data["uid"]),
             "message": text(&data["msg"]),
             "amount": number(&data["value"]),
-            "test": received["type"] == "test_donation",
+            "test": received["type"] == "test_donation", // test_donation
             "time": number(&data["time"]),
             "page": text(&received["page"]),
             "idx": text(&received["idx"]),
@@ -87,4 +89,22 @@ pub async fn run(config: Value, events: Events) {
         net::socket(&url, &timing, &events, &mut Page { events: events.clone(), idx }).await
     })
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{sink, wait_for};
+
+    #[test]
+    fn performs_handshake_and_parses_donation() {
+        let (events, receiver) = sink();
+        let mut page = Page { events, idx: "9".into() };
+        assert_eq!(page.on_text("0{}"), vec!["40"]);
+        assert!(page.on_text("40{\"sid\":\"x\"}")[0].contains("\"idx\":\"9\""));
+        assert_eq!(page.on_text("2"), vec!["3"]);
+        page.on_text(r#"42["msg",{"type":"test_donation","idx":"9","data":{"uname":"닉","value":"100","msg":"🎉"}}]"#);
+        let donation = wait_for(&receiver, "donation");
+        assert_eq!((donation["amount"].as_i64(), donation["test"].as_bool()), (Some(100), Some(true)));
+    }
 }

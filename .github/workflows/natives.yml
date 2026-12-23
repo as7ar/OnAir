@@ -1,0 +1,56 @@
+name: Native Libraries
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  natives:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-22.04, platform: linux-x86_64, file: libonair_native.so }
+          - { runner: ubuntu-22.04-arm, platform: linux-aarch64, file: libonair_native.so }
+          - { runner: windows-latest, platform: windows-x86_64, file: onair_native.dll }
+          - { runner: macos-latest, platform: macos-aarch64, file: libonair_native.dylib }
+          - { runner: macos-15-intel, platform: macos-x86_64, file: libonair_native.dylib }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Test Rust core
+        run: cargo test --locked --manifest-path onair-api/native/Cargo.toml
+      - name: Build and load from the JVM
+        run: bash ./gradlew :onair-api:test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.platform }}
+          path: onair-api/native/target/*/release/${{ matrix.file }}
+          if-no-files-found: error
+
+  package:
+    needs: natives
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: onair-api/natives
+      - name: Package plugin with every native library
+        run: bash ./gradlew :platforms:bukkit:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnAir-all-platforms
+          path: platforms/bukkit/build/libs/OnAir-*.jar

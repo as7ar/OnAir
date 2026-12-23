@@ -31,11 +31,23 @@ public final class NativeSession implements AutoCloseable {
     }
 
     private void run() {
-        while (!closed) {
+        try {
+            deliver();
+        } catch (Throwable error) {
+            LOGGER.log(Level.SEVERE, "OnAir session " + id + " stopped unexpectedly", error);
+        } finally {
+            closed = true;
+            NativeRuntime.forget(this);
+        }
+    }
+
+    private void deliver() {
+        while (true) {
             JsonObject event = NativeRuntime.poll(id);
             if (event == null) continue;
-            if (event.get("type").getAsString().equals("closed")) return;
-            if (closed) return;
+            String type = event.get("type").getAsString();
+            if (type.equals("closed")) return;
+            if (closed && !type.equals("token")) continue;
             try {
                 handler.accept(event);
             } catch (Throwable error) {

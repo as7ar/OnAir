@@ -45,17 +45,22 @@ impl Account {
     }
 }
 
-/// Returns the channel name, follower count and live state.
+/// Returns the requested channel fact: name, followers or live.
 pub async fn info(config: &Value) -> Result<Value, String> {
     let account = Account::load(config).await?;
-    let id = [("broadcaster_id", &account.channel_id)];
-    let followers = net::fetch_json(account.sign(net::http()?.get(format!("{HELIX}/channels/followers")).query(&id))).await?;
-    let streams = net::fetch_json(account.sign(net::http()?.get(format!("{HELIX}/streams")).query(&[("user_id", &account.channel_id)]))).await?;
-    Ok(json!({
-        "name": account.channel_login,
-        "followers": number(&followers["total"]),
-        "live": streams["data"].as_array().is_some_and(|list| !list.is_empty())
-    }))
+    match config["field"].as_str() {
+        Some("name") => Ok(json!(account.channel_login)),
+        Some("followers") => {
+            let request = net::http()?.get(format!("{HELIX}/channels/followers")).query(&[("broadcaster_id", &account.channel_id)]);
+            Ok(json!(number(&net::fetch_json(account.sign(request)).await?["total"])))
+        }
+        Some("live") => {
+            let request = net::http()?.get(format!("{HELIX}/streams")).query(&[("user_id", &account.channel_id)]);
+            let streams = net::fetch_json(account.sign(request)).await?;
+            Ok(json!(streams["data"].as_array().is_some_and(|list| !list.is_empty())))
+        }
+        _ => Err("config: unknown field".to_string()),
+    }
 }
 
 /// Reads one IRCv3 tag.
@@ -232,4 +237,24 @@ pub async fn run(config: Value, events: Events) {
         .await
     };
     tokio::join!(chat, notifications);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::{sink, wait_for};
+
+    #[test]
+    fn parses_chat_and_answers_ping() {
+        let (events, receiver) = sink();
+        let account = Account { token: "t".into(), client_id: "c".into(), login: "me".into(), channel_id: "1".into(), channel_login: "ch".into() };
+        let mut irc = Irc { events, account, leave: false };
+        let replies = irc.on_text("PING :x\r\n@badges=subscriber/1;display-name=닉;user-id=7 :a!a@a PRIVMSG #ch :안녕 🎉 :)\r\n");
+        assert_eq!(replies, vec!["PONG :x"]);
+        let chat = wait_for(&receiver, "chat");
+        assert_eq!(chat["message"], "안녕 🎉 :)");
+        assert_eq!(chat["badges"][0], "subscriber");
+        irc.on_text(":tmi.twitch.tv RECONNECT\r\n");
+        assert!(irc.should_leave());
+    }
 }
