@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - rebuild/bukkit
+      - master
   pull_request:
     branches:
-      - rebuild/bukkit
+      - master
 
 jobs:
   build:

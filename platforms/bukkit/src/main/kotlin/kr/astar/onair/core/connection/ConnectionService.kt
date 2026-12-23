@@ -1,6 +1,6 @@
 package kr.astar.onair.core.connection
 
-import kr.astar.onair.enums.Platforms
+import kr.astar.onair.runtime.StreamingPlatform
 import org.bukkit.entity.Player
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -9,10 +9,10 @@ class ConnectionService(
     private val connectors: ConnectorRegistry
 ) : AutoCloseable {
     private val lock = Any()
-    private val sessions = ConcurrentHashMap<Pair<UUID, Platforms>, ConnectionSession>()
+    private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ConnectionSession>()
     private var closed = false
 
-    fun connect(player: Player, platform: Platforms, channelId: String): ConnectionSession =
+    fun connect(player: Player, platform: StreamingPlatform, channelId: String): ConnectionSession =
         synchronized(lock) {
             check(!closed) { "Connection service is closed" }
             require(player.isOnline) { "Player is not online: ${player.uniqueId}" }
@@ -33,7 +33,7 @@ class ConnectionService(
             ).also { sessions[key] = it }
         }
 
-    fun disconnect(playerId: UUID, platform: Platforms): Boolean = synchronized(lock) {
+    fun disconnect(playerId: UUID, platform: StreamingPlatform): Boolean = synchronized(lock) {
         val session = sessions.remove(playerId to platform) ?: return@synchronized false
         session.handle.close()
         true
@@ -50,7 +50,7 @@ class ConnectionService(
         disconnected
     }
 
-    fun find(playerId: UUID, platform: Platforms): ConnectionSession? =
+    fun find(playerId: UUID, platform: StreamingPlatform): ConnectionSession? =
         sessions[playerId to platform]
 
     fun findAll(playerId: UUID): List<ConnectionSession> =

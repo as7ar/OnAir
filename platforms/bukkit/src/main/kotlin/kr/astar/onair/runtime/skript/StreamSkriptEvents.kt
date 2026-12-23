@@ -14,7 +14,7 @@ import org.bukkit.event.Event
 import org.bukkit.plugin.java.JavaPlugin
 import ch.njol.skript.Skript
 import org.skriptlang.skript.bukkit.registration.BukkitSyntaxInfos
-import org.skriptlang.skript.registration.SyntaxInfo
+import org.skriptlang.skript.registration.DefaultSyntaxInfos
 import org.skriptlang.skript.registration.SyntaxRegistry
 
 class StreamSkriptChatEvent : SkriptEvent() {
@@ -129,7 +129,7 @@ internal class SkriptBridge(private val plugin: JavaPlugin) {
         )
         registry.register(
             SyntaxRegistry.EXPRESSION,
-            SyntaxInfo.Expression.builder(StreamSkriptExpression::class.java, String::class.java)
+            DefaultSyntaxInfos.Expression.builder(StreamSkriptExpression::class.java, String::class.java)
                 .supplier(::StreamSkriptExpression)
                 .addPatterns(
                     "platform [of [(the|a)] (stream[ing]|chat|donat(e|ion)|connection|disconnection)]",

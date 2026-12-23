@@ -6,7 +6,6 @@ import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.translation.GlobalTranslator
 import net.kyori.adventure.translation.TranslationStore
-import net.kyori.adventure.util.UTF8ResourceBundleControl
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
 import org.bukkit.configuration.file.YamlConfiguration
@@ -55,11 +54,7 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
             }
 
             runCatching {
-                supportedLocale to ResourceBundle.getBundle(
-                    "locale.Bundle",
-                    supportedLocale,
-                    UTF8ResourceBundleControl.get()
-                )
+                supportedLocale to ResourceBundle.getBundle("locale.Bundle", supportedLocale)
             }.onFailure {
                 plugin.logger.warning("언어 '${supportedLocale}'를 불러오지 못했습니다: ${it.message}")
             }.getOrNull()
