@@ -1,18 +1,17 @@
 package kr.astar.onair.core.events
 
-import kr.astar.onair.enums.Platforms
+import kr.astar.onair.runtime.StreamingPlatform
 import java.math.BigDecimal
 import java.time.Instant
-import java.util.UUID
 
 sealed interface StreamEvent {
-    val platform: Platforms
+    val platform: StreamingPlatform
     val channelId: String
     val occurredAt: Instant
 }
 
 data class ChatMessageEvent(
-    override val platform: Platforms,
+    override val platform: StreamingPlatform,
     override val channelId: String,
     val messageId: String,
     val viewerId: String?,
@@ -22,7 +21,7 @@ data class ChatMessageEvent(
 ) : StreamEvent
 
 data class DonationEvent(
-    override val platform: Platforms,
+    override val platform: StreamingPlatform,
     override val channelId: String,
     val donationId: String,
     val viewerId: String?,
@@ -34,7 +33,7 @@ data class DonationEvent(
 ) : StreamEvent
 
 data class MissionDonationEvent(
-    override val platform: Platforms,
+    override val platform: StreamingPlatform,
     override val channelId: String,
     val donationId: String,
     val viewerId: String?,
