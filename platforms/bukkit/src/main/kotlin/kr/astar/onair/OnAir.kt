@@ -1,7 +1,6 @@
 package kr.astar.onair
 
 import ch.njol.skript.Skript
-import ch.njol.skript.SkriptAddon
 import xyz.r2turntrue.chzzk4j.ChzzkClient
 import xyz.r2turntrue.chzzk4j.ChzzkClientBuilder
 import xyz.r2turntrue.chzzk4j.auth.ChzzkLegacyLoginAdapter
@@ -22,6 +21,7 @@ import kr.astar.onair.utils.toLegacyString
 import kr.astar.onair.velocity.VeloChannel
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.plugin.java.JavaPlugin
+import org.skriptlang.skript.addon.SkriptAddon
 import java.io.File
 import java.io.InputStreamReader
 import java.util.*
@@ -40,6 +40,7 @@ class OnAir : JavaPlugin() {
     }
 
     private lateinit var addon: SkriptAddon
+    private val skript = Skript.instance()
     val log = OALogger()
 
     override fun onLoad() {
@@ -82,8 +83,14 @@ class OnAir : JavaPlugin() {
 
         Debugger.debug("Trying to register Skript addon")
         if (server.pluginManager.getPlugin("Skript") != null) {
-            addon = Skript.registerAddon(this)
-            addon.loadClasses("kr.astar.onair.events.skript")
+            addon = Skript.instance().registerAddon(this::class.java, name)
+            org.skriptlang.skript.util.ClassLoader.builder()
+                .basePackage("kr.astar.onair.events.skript")
+                .deep(true)
+                .initialize(true)
+                .forEachClass { }
+                .build()
+                .loadClasses(this::class.java)
             Debugger.debug("Succeed to register Skript Addon")
         } else Debugger.debug("Failed to register Skript Addon")
 

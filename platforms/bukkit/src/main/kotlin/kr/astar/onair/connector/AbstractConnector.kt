@@ -84,6 +84,8 @@ abstract class AbstractConnector(
             Platforms.UNKNOWN -> {
                 player.sendMessage(translate("alert.not.connected"), true)
             }
+
+            Platforms.CIME -> {}
         }
 
         UserData(player).disconnect(platforms, id)

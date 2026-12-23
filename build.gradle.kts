@@ -10,13 +10,13 @@ plugins {
 }
 
 group = "kr.astar"
-version = "1.3.0-a1"
+version = "2.0.0"
 
 subprojects {
     apply(plugin = "java-library")
     apply(plugin = "org.jetbrains.kotlin.jvm")
 
     extensions.configure<KotlinJvmProjectExtension> {
-        jvmToolchain(21)
+        jvmToolchain(25)
     }
 }

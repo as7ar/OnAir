@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets
 import java.util.*
 
 @Plugin(
-    id = "OnAir",
+    id = "onair",
     name = "OnAir-Velo",
     version = BuildConstants.VERSION,
     url = "https://grassproject.github.io",
