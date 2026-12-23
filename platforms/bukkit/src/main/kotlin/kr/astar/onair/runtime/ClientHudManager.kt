@@ -14,7 +14,7 @@ import java.io.DataOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-internal class ClientHudBridge(private val plugin: JavaPlugin) : PluginMessageListener, Listener {
+internal class ClientHudManager(private val plugin: JavaPlugin) : PluginMessageListener, Listener {
     private val clients = ConcurrentHashMap.newKeySet<UUID>()
     private val legacy = LegacyComponentSerializer.legacySection()
 
@@ -56,11 +56,16 @@ internal class ClientHudBridge(private val plugin: JavaPlugin) : PluginMessageLi
 
     private fun sendSettings(player: Player) {
         val config = plugin.config
+        val backgroundColor = config.getString("클라이언트 HUD.배경색", "#000000")
+            ?.removePrefix("#")
+            ?.takeIf { it.matches(Regex("[0-9a-fA-F]{6}")) }
+            ?.toIntOrNull(16) ?: DEFAULT_BACKGROUND
         val data = packet(SETTINGS) {
             writeBoolean(config.getBoolean("클라이언트 HUD.활성화", true))
             writeInt(config.getInt("클라이언트 HUD.최대-줄", 5).coerceIn(1, 20))
             writeInt(config.getInt("클라이언트 HUD.표시-시간", 8).coerceIn(1, 120))
             writeInt(config.getInt("클라이언트 HUD.배경-투명도", 55).coerceIn(0, 100))
+            writeInt(backgroundColor)
         }
         runCatching { player.sendPluginMessage(plugin, CHANNEL, data) }
             .onFailure { plugin.logger.fine("클라이언트 HUD 설정 전송 실패: ${it.message}") }
@@ -81,5 +86,6 @@ internal class ClientHudBridge(private val plugin: JavaPlugin) : PluginMessageLi
         private const val SETTINGS = 2
         private const val DONATION = 3
         private const val MAX_TEXT = 16_000
+        private const val DEFAULT_BACKGROUND = 0x000000
     }
 }

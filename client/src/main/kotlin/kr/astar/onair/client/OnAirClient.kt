@@ -25,7 +25,8 @@ object OnAirClient : ClientModInitializer {
     private var enabled = true
     private var maxLines = 5
     private var durationSeconds = 8
-    private var background = 55
+    private var backgroundOpacity = 55
+    private var backgroundColor = 0x000000
 
     override fun onInitializeClient() {
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC)
@@ -45,7 +46,8 @@ object OnAirClient : ClientModInitializer {
                             enabled = input.readBoolean()
                             maxLines = input.readInt().coerceIn(1, 20)
                             durationSeconds = input.readInt().coerceIn(1, 120)
-                            background = input.readInt().coerceIn(0, 100)
+                            backgroundOpacity = input.readInt().coerceIn(0, 100)
+                            backgroundColor = input.readInt() and 0xFFFFFF
                         }
                         3 -> {
                             val message = parseLegacy(input.readUTF())
@@ -79,8 +81,9 @@ object OnAirClient : ClientModInitializer {
                 val message = font.split(entry.message, 260)
                 val title = entry.title?.let { font.split(it, 260) }.orEmpty()
                 val height = (title.size + message.size) * (font.lineHeight + 2) + 8
-                if (background > 0) {
-                    graphics.fill(x, y, x + width + 12, y + height, (background * 255 / 100) shl 24)
+                if (backgroundOpacity > 0) {
+                    val alpha = backgroundOpacity * 255 / 100
+                    graphics.fill(x, y, x + width + 12, y + height, (alpha shl 24) or backgroundColor)
                 }
                 var lineY = y + 4
                 title.forEach {
