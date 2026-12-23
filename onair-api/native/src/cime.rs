@@ -78,7 +78,14 @@ struct Request {
 async fn subscribe(request: Request, events: Events, status: Arc<Status>) {
     let mut accepted = 0;
     for kind in &request.kinds {
-        let Ok(client) = net::http() else { return };
+        let client = match net::http() {
+            Ok(client) => client,
+            Err(message) => {
+                events.error(format!("subscribe {kind}: {message}"));
+                status.failed.store(true, Ordering::Relaxed);
+                return;
+            }
+        };
         let call = client
             .post(format!("{}/open/v1/sessions/events/subscribe/{kind}", request.base))
             .query(&[("sessionKey", &request.session)])
