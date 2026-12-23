@@ -182,7 +182,7 @@ private class UserCommand(
     }
 
     override fun tabComplete(sender: CommandSender, alias: String, args: Array<out String>): List<String> {
-        val platforms = StreamingPlatform.entries.flatMap { listOf(it.koreanName, it.englishName.lowercase()) }.distinct()
+        val platforms = StreamingPlatform.entries.map(StreamingPlatform::koreanName)
         val choices = when (args.size) {
             1 -> listOf("등록", "등록해제", "정보", "설정", "도움말")
             2 -> when (args[0]) {
