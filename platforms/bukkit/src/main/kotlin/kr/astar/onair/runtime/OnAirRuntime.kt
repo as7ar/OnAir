@@ -2,6 +2,7 @@ package kr.astar.onair.runtime
 
 import kr.astar.onair.runtime.skript.SkriptBridge
 
+import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
@@ -69,8 +70,27 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         }
         velocity = VelocityBridge(plugin, this).also(VelocityBridge::register)
         plugin.logger.info("OnAir runtime started.")
+        printBanner()
     }
 
+    private fun printBanner() {
+        val art = listOf(
+            " ██████╗ ███╗   ██╗ █████╗ ██╗██████╗ ",
+            "██╔═══██╗████╗  ██║██╔══██╗██║██╔══██╗",
+            "██║   ██║██╔██╗ ██║███████║██║██████╔╝",
+            "██║   ██║██║╚██╗██║██╔══██║██║██╔══██╗",
+            "╚██████╔╝██║ ╚████║██║  ██║██║██║  ██║",
+            " ╚═════╝ ╚═╝  ╚═══╝╚═╝  ╚═╝╚═╝╚═╝  ╚═╝"
+        )
+        val miniMessage = MiniMessage.miniMessage()
+        val console = Bukkit.getConsoleSender()
+        art.forEach { line ->
+            console.sendMessage(miniMessage.deserialize("<gradient:#E7B0B0:#BA4242>$line</gradient>"))
+        }
+        console.sendMessage(miniMessage.deserialize(
+            "<gradient:#E7B0B0:#BA4242>Version ${plugin.description.version} | ${plugin.description.authors.joinToString(", ")}</gradient>"
+        ))
+    }
     private fun createChzzkClient(): Chzzk {
         val config = plugin.config
         val clientId = config.getString("chzzk.client.id").orEmpty()
