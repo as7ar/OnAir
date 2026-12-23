@@ -12,7 +12,7 @@
   형식: "<bold>[</bold> <green>{ch}</green><white> ]</white> {nick} : {msg} <gray>-</gray> [ {plat} ]"
 # --/후원/--
 후원:
-  형식: "<bold>[</bold> <green>{ch}</green><white> ]</white> <yellow>{paid}원</yellow> <gray>></gray> <white>{nick}</white> <light_purple>::</light_purple> <aqua>{msg}</aqua> <gray>-</gray> <bold><gold>[ 후원 ]</gold></bold>
+  형식: "<bold>[</bold> <green>{ch}</green><white> ]</white> <yellow>{paid}원</yellow> <gray>></gray> <white>{nick}</white> <light_purple>::</light_purple> <aqua>{msg}</aqua> <gray>-</gray> <bold><gold>[ 후원 ]</gold></bold>"
   타이틀표시: true
   타이틀형식: "<yellow>{paid}</yellow><white>원 후원!</white>"
 
