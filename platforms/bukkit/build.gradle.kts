@@ -37,6 +37,7 @@ tasks.shadowJar {
     dependencies {
         include(project(":onair-api"))
         include(project(":common"))
+        include(project(":proxy-protocol"))
         include(dependency("io.github.fassionfruit:core:.*"))
         exclude(dependency("net.kyori:.*"))
         exclude(dependency("com.google.code.gson:.*"))
