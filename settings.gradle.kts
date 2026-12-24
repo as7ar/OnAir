@@ -13,7 +13,9 @@ include(
     ":common",
     ":platforms:bukkit",
     ":platforms:velocity",
-    ":client"
+    ":client",
+    ":client-26.3",
+    ":client-26.1"
 )
 
 dependencyResolutionManagement {

@@ -10,5 +10,5 @@ dependencies {
 }
 
 base {
-    archivesName.set("OnAir-Fabric")
+    archivesName.set("OnAir-Fabric-26.4.1")
 }
