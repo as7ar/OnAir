@@ -45,43 +45,84 @@ internal class VelocityBridge(
     private val plugin: JavaPlugin,
     private val runtime: OnAirRuntime
 ) : PluginMessageListener {
-    companion object { private const val CHANNEL = "onair:main" }
+    private val pending = java.util.concurrent.ConcurrentHashMap<Pair<UUID, StreamingPlatform>, java.util.concurrent.CompletableFuture<StreamIdentity>>()
+    private val channel = kr.astar.onair.velocity.StreamProtocol.CHANNEL
 
     fun register() {
-        plugin.server.messenger.registerIncomingPluginChannel(plugin, CHANNEL, this)
-        plugin.server.messenger.registerOutgoingPluginChannel(plugin, CHANNEL)
+        if (!runtime.proxyEnabled) return
+        plugin.server.messenger.registerIncomingPluginChannel(plugin, channel, this)
+        plugin.server.messenger.registerOutgoingPluginChannel(plugin, channel)
     }
 
     fun close() {
-        runCatching { plugin.server.messenger.unregisterIncomingPluginChannel(plugin, CHANNEL, this) }
-        runCatching { plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL) }
+        pending.values.forEach { it.completeExceptionally(IllegalStateException("연결이 종료되었습니다.")) }
+        pending.clear()
+        if (!runtime.proxyEnabled) return
+        runCatching { plugin.server.messenger.unregisterIncomingPluginChannel(plugin, channel, this) }
+        runCatching { plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, channel) }
+    }
+
+    private fun send(player: org.bukkit.entity.Player, message: kr.astar.onair.velocity.StreamProtocol.Message) {
+        check(runtime.proxyEnabled && player.isOnline) { "Velocity에 연결할 수 없습니다." }
+        player.sendPluginMessage(plugin, channel, kr.astar.onair.velocity.StreamProtocol.encode(message))
+    }
+
+    fun sync(player: org.bukkit.entity.Player) =
+        send(player, kr.astar.onair.velocity.StreamProtocol.Message(kr.astar.onair.velocity.StreamProtocol.Type.SYNC, player.uniqueId.toString()))
+
+    fun connect(player: org.bukkit.entity.Player, platform: StreamingPlatform, id: String, display: String,
+                result: java.util.concurrent.CompletableFuture<StreamIdentity>) {
+        val key = player.uniqueId to platform
+        pending.put(key, result)?.completeExceptionally(IllegalStateException("연결 요청이 대체되었습니다."))
+        try {
+            send(player, kr.astar.onair.velocity.StreamProtocol.Message(
+                kr.astar.onair.velocity.StreamProtocol.Type.CONNECT, player.uniqueId.toString(),
+                platform.name, id, display
+            ))
+        } catch (error: Throwable) {
+            pending.remove(key, result)
+            result.completeExceptionally(error)
+        }
+    }
+
+    fun disconnect(playerId: UUID, platform: StreamingPlatform): Boolean {
+        val player = Bukkit.getPlayer(playerId) ?: return false
+        send(player, kr.astar.onair.velocity.StreamProtocol.Message(
+            kr.astar.onair.velocity.StreamProtocol.Type.DISCONNECT, playerId.toString(), platform.name
+        ))
+        return true
     }
 
     override fun onPluginMessageReceived(channel: String, carrier: org.bukkit.entity.Player, message: ByteArray) {
-        if (channel != CHANNEL) return
-        val parts = String(message, StandardCharsets.UTF_8).split(";")
-        if (parts.isEmpty()) return
-        runCatching {
-            when (parts[0]) {
-                "connection" -> {
-                    if (parts.size < 5) return
-                    val playerId = UUID.fromString(parts[1])
-                    val display = parts[2]
-                    val platform = StreamingPlatform.valueOf(parts[3])
-                    val id = parts[4]
-                    Bukkit.getPlayer(playerId)?.let { player ->
-                        runtime.connect(player, platform, id, display).whenComplete { _, error ->
-                            if (error != null) plugin.logger.warning("Velocity 채널 연결에 실패했습니다: ${error.cause?.message ?: error.message}")
-                        }
-                    }
-                }
-                "disconnection" -> {
-                    if (parts.size < 3) return
-                    val playerId = UUID.fromString(parts[1])
-                    val platform = StreamingPlatform.valueOf(parts[2])
-                    runtime.disconnect(playerId, platform)
-                }
+        if (channel != this.channel || !runtime.proxyEnabled) return
+        val packet = kr.astar.onair.velocity.StreamProtocol.decode(message) ?: return
+        val owner = packet.owner() ?: return
+        if (owner != carrier.uniqueId) return
+        val platform = packet.platform?.let(StreamingPlatform::parse)
+        val key = platform?.let { owner to it }
+        when (packet.type) {
+            kr.astar.onair.velocity.StreamProtocol.Type.SYNC -> runtime.proxySyncComplete(owner)
+            kr.astar.onair.velocity.StreamProtocol.Type.CONNECTED -> {
+                if (platform == null || key == null || packet.channelId == null) return
+                val identity = StreamIdentity(platform, packet.channelId, packet.displayName.orEmpty())
+                runCatching { runtime.proxyConnected(owner, identity) }.fold(
+                    { pending.remove(key)?.complete(identity) },
+                    { pending.remove(key)?.completeExceptionally(it) }
+                )
             }
-        }.onFailure { plugin.logger.warning("잘못된 Velocity 메시지를 무시했습니다: ${it.message}") }
+            kr.astar.onair.velocity.StreamProtocol.Type.DISCONNECTED -> {
+                if (platform != null) runtime.proxyDisconnected(owner, platform)
+            }
+            kr.astar.onair.velocity.StreamProtocol.Type.FAILURE -> {
+                if (key != null) pending.remove(key)?.completeExceptionally(IllegalStateException(packet.content ?: "연결에 실패했습니다."))
+            }
+            kr.astar.onair.velocity.StreamProtocol.Type.CHAT -> if (platform != null)
+                runtime.chat(owner, platform, packet.nickname, packet.content)
+            kr.astar.onair.velocity.StreamProtocol.Type.DONATION -> if (platform != null && packet.amount != null)
+                runtime.donation(owner, platform, packet.nickname, packet.content, packet.amount)
+            kr.astar.onair.velocity.StreamProtocol.Type.SUBSCRIPTION -> if (platform != null)
+                runtime.subscription(owner, platform, packet.nickname, packet.month ?: 0, packet.tier ?: 0, packet.tierName, packet.content)
+            else -> Unit
+        }
     }
 }

@@ -133,7 +133,7 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
     }
 }
 
-internal class RuntimeSettings(private val plugin: JavaPlugin) {
+internal class RuntimeSettings(private val plugin: JavaPlugin) : StreamingSettings {
     val debug get() = plugin.config.getBoolean("debug", false)
     private val configuredPlatforms by lazy {
         plugin.config.getStringList("platforms").mapNotNull(StreamingPlatform::parse).toSet()
@@ -160,12 +160,12 @@ internal class RuntimeSettings(private val plugin: JavaPlugin) {
     val twitchToken get() = plugin.config.getString("twitch.token").orEmpty()
     val twitchClientId get() = plugin.config.getString("twitch.client.id").orEmpty()
     val twitchClientSecret get() = plugin.config.getString("twitch.client.secret").orEmpty()
-    val cimeAccessToken get() = plugin.config.getString("cime.api.accessToken").orEmpty()
-    val cimeRefreshToken get() = plugin.config.getString("cime.api.refreshToken").orEmpty()
-    val cimeClientId get() = plugin.config.getString("cime.client.id").orEmpty()
-    val cimeClientSecret get() = plugin.config.getString("cime.client.secret").orEmpty()
+    override val cimeAccessToken get() = plugin.config.getString("cime.api.accessToken").orEmpty()
+    override val cimeRefreshToken get() = plugin.config.getString("cime.api.refreshToken").orEmpty()
+    override val cimeClientId get() = plugin.config.getString("cime.client.id").orEmpty()
+    override val cimeClientSecret get() = plugin.config.getString("cime.client.secret").orEmpty()
 
-    fun updateCimeTokens(accessToken: String, refreshToken: String) {
+    override fun updateCimeTokens(accessToken: String, refreshToken: String) {
         val update = Runnable {
             plugin.config.set("cime.api.accessToken", accessToken)
             plugin.config.set("cime.api.refreshToken", refreshToken)

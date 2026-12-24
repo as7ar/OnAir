@@ -99,7 +99,11 @@ private class UserCommand(
                 StreamingPlatform.entries.forEach { platform ->
                     val identity = runtime.identity(player.uniqueId, platform)
                     val state = if (identity == null) "<red>미연결</red>" else "<green>${identity.displayName}</green> <gray>(${identity.channelId})</gray>"
-                    messages.sendRaw(sender, "<gray>${settings.platformName(platform)}: $state</gray>")
+                    val received = runtime.lastReceived(player.uniqueId, platform)?.let {
+                        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+                            .withZone(java.time.ZoneId.systemDefault()).format(it)
+                    } ?: "없음"
+                    messages.sendRaw(sender, "<gray>${settings.platformName(platform)}: $state <dark_gray>|</dark_gray> 마지막 수신: $received</gray>")
                 }
             }
             "설정" -> updateSetting(player, args)

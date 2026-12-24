@@ -34,30 +34,29 @@ import kr.astar.api.utubeLiv.data.Chatting
 import kr.astar.api.utubeLiv.data.SuperChat
 import kr.astar.api.utubeLiv.listener.YouTubeEventListener
 import kr.astar.api.weflabLiv.WeflabBuilder
-import kr.astar.onair.OnAir
 import kr.astar.api.weflabLiv.data.alert.Donation as WeflabDonation
 import kr.astar.api.weflabLiv.listener.WeflabListener as WeflabEventListener
 import java.util.UUID
 
-internal interface PlatformAdapter {
+interface PlatformAdapter {
     val platform: StreamingPlatform
     fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession
 }
 
-internal interface StreamEventSink {
+interface StreamEventSink {
     fun chat(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?)
     fun donation(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?, amount: Double)
     fun subscription(ownerId: UUID, platform: StreamingPlatform, nickname: String?, month: Int, tier: Int, tierName: String?, content: String?)
 }
 
-internal class AdapterRegistry(adapters: Collection<PlatformAdapter>) {
+class AdapterRegistry(adapters: Collection<PlatformAdapter>) {
     private val byPlatform = adapters.also { entries ->
         require(entries.map(PlatformAdapter::platform).distinct().size == entries.size) { "플랫폼 어댑터가 중복 등록되었습니다." }
     }.associateBy(PlatformAdapter::platform)
     fun get(platform: StreamingPlatform) = requireNotNull(byPlatform[platform]) { "지원하지 않는 플랫폼입니다: $platform." }
 }
 
-internal class ChzzkAdapter(private val client: Chzzk) : PlatformAdapter {
+class ChzzkAdapter(private val client: Chzzk) : PlatformAdapter {
     override val platform = StreamingPlatform.CHZZK
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
@@ -108,7 +107,7 @@ internal class ChzzkAdapter(private val client: Chzzk) : PlatformAdapter {
     }
 }
 
-internal class SoopAdapter(private val debug: Boolean, private val balloon: Boolean) : PlatformAdapter {
+class SoopAdapter(private val debug: Boolean, private val balloon: Boolean) : PlatformAdapter {
     override val platform = StreamingPlatform.SOOP
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
@@ -128,17 +127,18 @@ internal class SoopAdapter(private val debug: Boolean, private val balloon: Bool
     }
 }
 
-internal class ToonationAdapter(
+class ToonationAdapter(
     private val debug: Boolean,
     private val resolveOwner: (String) -> UUID?
 ) : PlatformAdapter {
     override val platform = StreamingPlatform.TOONATION
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
-        val display = RuntimeSettings(OnAir.plugin).platformName(platform)
+        val display = "투네이션"
         val listener = object : ToonationEventListener {
             override fun onDonation(donation: ToonationDonation) {
                 val owner = resolveOwner(donation.alertBox) ?: return
+                if (owner != playerId) return
                 sink.donation(owner, platform, donation.nickName, donation.comment, donation.amount.toDouble())
             }
         }
@@ -148,7 +148,7 @@ internal class ToonationAdapter(
     }
 }
 
-internal class TwitchAdapter(private val token: String) : PlatformAdapter {
+class TwitchAdapter(private val token: String) : PlatformAdapter {
     override val platform = StreamingPlatform.TWITCH
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
@@ -175,7 +175,7 @@ internal class TwitchAdapter(private val token: String) : PlatformAdapter {
     }
 }
 
-internal class YoutubeAdapter(private val apiKey: String) : PlatformAdapter {
+class YoutubeAdapter(private val apiKey: String) : PlatformAdapter {
     override val platform = StreamingPlatform.YOUTUBE
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
@@ -202,7 +202,7 @@ internal class YoutubeAdapter(private val apiKey: String) : PlatformAdapter {
     }
 }
 
-internal class WeflabAdapter : PlatformAdapter {
+class WeflabAdapter : PlatformAdapter {
     override val platform = StreamingPlatform.WEFLAB
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
@@ -217,9 +217,9 @@ internal class WeflabAdapter : PlatformAdapter {
     }
 }
 
-internal class CimeAdapter(
-    private val plugin: org.bukkit.plugin.java.JavaPlugin,
-    private val settings: RuntimeSettings
+class CimeAdapter(
+    private val settings: StreamingSettings,
+    private val warn: (String) -> Unit
 ) : PlatformAdapter {
     override val platform = StreamingPlatform.CIME
 
@@ -259,7 +259,7 @@ internal class CimeAdapter(
                 }
 
                 override fun onError(error: Exception) {
-                    plugin.logger.warning("씨미 연결 오류: ${error.message}")
+                    warn("씨미 연결 오류: ${error.message}")
                 }
             })
             .build()
