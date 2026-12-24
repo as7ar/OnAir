@@ -106,12 +106,6 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         val refreshToken = config.getString("chzzk.api.refreshToken").orEmpty()
         val nidSes = config.getString("chzzk.cookie.ses").orEmpty()
         val nidAut = config.getString("chzzk.cookie.aut").orEmpty()
-        val naverId = config.getString("chzzk.naver.id").orEmpty()
-        val naverPassword = config.getString("chzzk.naver.pw").orEmpty()
-
-        if (naverId.isNotBlank() || naverPassword.isNotBlank()) {
-            plugin.logger.warning("chzzk4k는 네이버 ID/비밀번호 자동 로그인을 지원하지 않습니다. OAuth 토큰 또는 NID_AUT/NID_SES 쿠키를 설정해 주세요.")
-        }
 
         return Chzzk {
             debug = settings.debug

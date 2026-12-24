@@ -53,9 +53,6 @@ chzzk:
   cookie:
     ses: ''
     aut: ''
-  naver:
-    id: ''
-    pw: ''
 
 youtube:
   key: ''
