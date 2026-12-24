@@ -169,7 +169,7 @@ private class UserCommand(
                 val identity = runtime.identity(player.uniqueId, platform)
                 if (identity == null) messages.send(sender = player, key = "alert.not.connection")
                 else {
-                    players.putConnection(player.uniqueId, identity.copy(displayName = display))
+                    runtime.rename(player.uniqueId, identity.copy(displayName = display))
                     messages.sendRaw(player, "<green>채널 표시 이름을 변경했습니다.</green>")
                 }
             }
@@ -346,7 +346,7 @@ private class AdminCommand(
                     sender.sendMessage("사용법: /$commandName <플레이어> 채널이름 <플랫폼> <이름>")
                     return
                 }
-                players.putConnection(target.uniqueId, identity.copy(displayName = display))
+                runtime.rename(target.uniqueId, identity.copy(displayName = display))
             }
             else -> {
                 sender.sendMessage("알 수 없는 설정입니다.")
