@@ -12,6 +12,7 @@ import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
 import io.github.mrjimin.chzzk4k.Chzzk
+import kr.astar.api.core.NativeRuntime
 import kr.astar.onair.runtime.*
 import kr.astar.onair.velocity.StreamProtocol
 import kr.astar.onair.velocity.StreamProtocol.Message
@@ -24,6 +25,7 @@ import java.util.Properties
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @Plugin(
     id = "onair",
@@ -50,6 +52,7 @@ class OnAir @Inject constructor(
 
     @Subscribe
     fun onProxyInitialization(event: ProxyInitializeEvent) {
+        NativeRuntime.start()
         Files.createDirectories(directory)
         val file = directory.resolve("streaming.properties")
         if (Files.exists(file)) Files.newInputStream(file).use { properties.load(it) }

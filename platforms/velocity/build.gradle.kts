@@ -13,6 +13,7 @@ group = rootProject.group
 version = rootProject.version
 
 dependencies {
+    implementation(project(":onair-api"))
     implementation(project(":common"))
     implementation(libs.chzzk4k.chat)
 

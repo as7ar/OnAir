@@ -32,6 +32,7 @@ import kr.astar.api.twitchLiv.listener.TwitchEventListener
 import kr.astar.api.utubeLiv.YouTubeBuilder
 import kr.astar.api.utubeLiv.data.Chatting
 import kr.astar.api.utubeLiv.data.SuperChat
+import kr.astar.api.utubeLiv.data.SuperSticker
 import kr.astar.api.utubeLiv.listener.YouTubeEventListener
 import kr.astar.api.weflabLiv.WeflabBuilder
 import kr.astar.api.weflabLiv.data.alert.Donation as WeflabDonation
@@ -187,6 +188,10 @@ class YoutubeAdapter(private val apiKey: String) : PlatformAdapter {
             override fun onSuperChat(superChat: SuperChat) {
                 val amount = superChat.amount.toDonationAmount() ?: return
                 sink.donation(playerId, platform, superChat.author().name, superChat.message, amount)
+            }
+            override fun onSuperSticker(superSticker: SuperSticker) {
+                val amount = superSticker.amount.toDonationAmount() ?: return
+                sink.donation(playerId, platform, superSticker.author().name, "", amount)
             }
         }
         val client = YouTubeBuilder().setApiKey(apiKey).setVideoId(channelId).addListener(listener).build()

@@ -2,6 +2,7 @@ package kr.astar.onair.runtime
 
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.JoinConfiguration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder
 import net.kyori.adventure.translation.GlobalTranslator
@@ -171,7 +172,8 @@ internal class RuntimeSettings(private val plugin: JavaPlugin) : StreamingSettin
             plugin.config.set("cime.api.refreshToken", refreshToken)
             plugin.saveConfig()
         }
-        if (Bukkit.isPrimaryThread()) update.run()
+        // 종료 중에는 작업을 예약할 수 없습니다. 갱신된 토큰을 잃지 않도록 바로 저장합니다.
+        if (Bukkit.isPrimaryThread() || !plugin.isEnabled) update.run()
         else Bukkit.getScheduler().runTask(plugin, update)
     }
 
@@ -205,19 +207,21 @@ internal fun formatMessage(
     platformLabel: String? = null
 ): Component {
     val mini = MiniMessage.miniMessage()
-    val formatted = template
-        .replace(Regex("""\{(ch|plat|nick|msg|paid)\}""")) { match ->
-            "<${match.groupValues[1]}>"
-        }
-        .replace(Regex("""\{(?!ch\}|plat\}|nick\}|msg\}|paid\})[^}]*\}|:[^:]+:"""), "<emoticon>")
+    val formatted = template.replace(Regex("""\{(ch|plat|nick|msg|paid)\}""")) { match ->
+        "<${match.groupValues[1]}>"
+    }
+    // 이모티콘 코드는 형식 문자열이 아니라 시청자 메시지에서 바꿉니다. 메시지의 태그는 해석하지 않습니다.
+    val message = Component.join(
+        JoinConfiguration.separator(mini.deserialize(settings.emoticon)),
+        splitEmotes(platform, content.orEmpty()).map { Component.text(it) }
+    )
 
     return mini.deserialize(
         formatted,
         Placeholder.unparsed("ch", channel.ifBlank { "UNKNOWN" }),
         Placeholder.component("plat", mini.deserialize(platformLabel ?: settings.platformName(platform))),
         Placeholder.unparsed("nick", nickname ?: settings.anonymousName),
-        Placeholder.unparsed("msg", content.orEmpty()),
-        Placeholder.unparsed("paid", amount?.toString()?.removeSuffix(".0").orEmpty()),
-        Placeholder.component("emoticon", mini.deserialize(settings.emoticon))
+        Placeholder.component("msg", message),
+        Placeholder.unparsed("paid", amount?.let(::formatAmount).orEmpty())
     )
 }

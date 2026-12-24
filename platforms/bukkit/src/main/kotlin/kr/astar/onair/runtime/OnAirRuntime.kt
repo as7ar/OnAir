@@ -384,13 +384,14 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private fun executeDonationCommand(player: Player, donation: StreamDonation) {
         val configured = settings.donationCommand(donation.amount) ?: return
         if (configured.isBlank() || configured == "(console:)명령어") return
-        val console = configured.startsWith("console:", true)
-        val command = (if (console) configured.substringAfter(':') else configured)
-            .replace("{player}", player.name)
-            .replace("{user}", donation.nickname ?: settings.anonymousName)
-            .replace("{nick}", donation.nickname ?: settings.anonymousName)
-            .replace("{paid}", donation.amount.toString())
-            .replace("{msg}", donation.content.orEmpty())
+        val nickname = donation.nickname ?: settings.anonymousName
+        val (console, command) = renderCommand(configured, mapOf(
+            "{player}" to player.name,
+            "{user}" to nickname,
+            "{nick}" to nickname,
+            "{paid}" to formatAmount(donation.amount),
+            "{msg}" to donation.content.orEmpty()
+        ))
         if (console) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command)
         else {
             val wasOp = player.isOp

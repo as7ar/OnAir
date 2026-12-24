@@ -3,11 +3,11 @@ package kr.astar.api;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import kr.astar.api.cimeLiv.CimeBuilder;
-import kr.astar.api.cimeLiv.CimeEventListener;
 import kr.astar.api.core.NativeException;
 import kr.astar.api.core.NativeRuntime;
 import kr.astar.api.core.NativeSession;
 import kr.astar.api.soopliv.SoopBuilder;
+import kr.astar.api.twitchLiv.TwitchBuilder;
 import kr.astar.api.utubeLiv.YouTubeBuilder;
 import kr.astar.api.utubeLiv.exception.NullVideoID;
 import org.junit.jupiter.api.AfterEach;
@@ -54,8 +54,8 @@ class OnAirApiTest {
     void runsAndClosesManySessionsConcurrently() throws InterruptedException {
         List<NativeSession> sessions = new ArrayList<>();
         CountDownLatch errors = new CountDownLatch(8);
-        JsonObject config = JsonParser.parseString(
-                "{\"kind\":\"cime\",\"accessToken\":\"x\",\"events\":[],\"baseUrl\":\"http://127.0.0.1:1\"}").getAsJsonObject();
+        // A Twitch session without a token fails locally, so no network is needed.
+        JsonObject config = JsonParser.parseString("{\"kind\":\"twitch\"}").getAsJsonObject();
         for (int index = 0; index < 8; index++) {
             sessions.add(NativeRuntime.open(config, event -> {
                 if (event.get("type").getAsString().equals("error")) errors.countDown();
@@ -70,10 +70,9 @@ class OnAirApiTest {
     @Test
     void rejectsUseAfterShutdownUntilStartedAgain() {
         for (int round = 0; round < 3; round++) {
-            new CimeBuilder().setAccessToken("x").addListener(new CimeEventListener() {
-            }).build();
+            new TwitchBuilder().build();
             NativeRuntime.shutdown();
-            assertThrows(NativeException.class, () -> new CimeBuilder().setAccessToken("x").build());
+            assertThrows(NativeException.class, () -> new TwitchBuilder().build());
             NativeRuntime.start();
         }
     }

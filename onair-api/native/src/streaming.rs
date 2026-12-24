@@ -67,7 +67,7 @@ pub async fn twitch_info(config: &Value) -> Result<Value, String> {
 
 
 /// Retries initial connection failures unless credentials or arguments are invalid.
-async fn connect<T, F, Fut>(events: &Events, mut open: F) -> Option<T>
+pub(crate) async fn connect<T, F, Fut>(events: &Events, mut open: F) -> Option<T>
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = streaming_rs::Result<T>>,
@@ -90,7 +90,7 @@ where
 }
 
 /// Translates library events into the existing JVM event format.
-async fn forward<T: Send + 'static, C: Send + 'static>(
+pub(crate) async fn forward<T: Send + 'static, C: Send + 'static>(
     mut connection: Connection<T, C>,
     events: &Events,
     convert: impl Fn(T) -> Value,
@@ -98,7 +98,13 @@ async fn forward<T: Send + 'static, C: Send + 'static>(
     while let Some(event) = connection.next().await {
         match event {
             Event::Connected { .. } => events.emit(json!({"type": "open"})),
-            Event::Message(message) => events.emit(convert(message)),
+            // Null marks a message the JVM has no event for.
+            Event::Message(message) => {
+                let value = convert(message);
+                if !value.is_null() {
+                    events.emit(value);
+                }
+            }
             Event::Error(error) => events.error(error),
             Event::Disconnected { .. } => events.emit(json!({"type": "disconnected"})),
         }
@@ -208,7 +214,6 @@ pub async fn toonation(config: Value, events: Events) {
 pub async fn weflab(config: Value, events: Events) {
     let key = text(&config["key"]);
     let Some(mut connection) = connect(&events, || weflab::Weflab::connect(&key)).await else { return };
-    events.emit(json!({"type": "open"}));
     while let Some(event) = connection.next().await {
         match event {
             Event::Connected { .. } => events.emit(json!({"type": "open"})),
@@ -237,32 +242,57 @@ pub async fn youtube(config: Value, events: Events) {
     };
     let video = text(&config["video"]);
     let Some(connection) = connect(&events, || client.connect(&video)).await else { return };
-    forward(connection, &events, |event| {
-        let (kind, message, content, sticker) = match event {
-            youtube::YouTubeEvent::Chat { message, text } => ("chat", message, text, String::new()),
-            youtube::YouTubeEvent::SuperChat { message, comment, .. } => ("superchat", message, comment, String::new()),
-            youtube::YouTubeEvent::SuperSticker { message, sticker_id, .. } => ("supersticker", message, String::new(), sticker_id),
-            youtube::YouTubeEvent::Membership { message, text } => ("membership", message, text, String::new()),
-        };
-        let details = match kind {
-            "superchat" => &message.raw["snippet"]["superChatDetails"],
-            "supersticker" => &message.raw["snippet"]["superStickerDetails"],
-            _ => &Value::Null,
-        };
-        let amount = details["amountMicros"].as_str().and_then(|s| s.parse::<f64>().ok())
-            .or_else(|| details["amountMicros"].as_f64()).unwrap_or(0.0) / 1_000_000.0;
-        json!({
-            "type": kind, "author": message.author.name, "authorId": message.author.channel_id,
-            "message": content, "sticker": sticker, "amount": amount.to_string(),
-            "currency": text(&details["currency"]), "timestamp": text(&message.raw["snippet"]["publishedAt"])
-        })
-    }).await;
+    forward(connection, &events, youtube_event).await;
+}
+
+/// Splits a displayed price such as "₩1,000" or "CA$2.00" into number and currency.
+pub(crate) fn price(display: &str) -> (f64, String) {
+    let Some(start) = display.find(|c: char| c.is_ascii_digit()) else {
+        return (0.0, display.trim().to_string());
+    };
+    let number: String = display[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || matches!(c, ',' | '.'))
+        .filter(|c| *c != ',')
+        .collect();
+    (number.parse().unwrap_or(0.0), display[..start].trim().to_string())
+}
+
+/// Translates one YouTube chat item into the JVM event format.
+pub(crate) fn youtube_event(event: youtube::YouTubeEvent) -> Value {
+    let (kind, message, content, sticker, display) = match event {
+        youtube::YouTubeEvent::Chat { message, text } => ("chat", message, text, String::new(), String::new()),
+        youtube::YouTubeEvent::SuperChat { message, comment, amount } => ("superchat", message, comment, String::new(), amount),
+        youtube::YouTubeEvent::SuperSticker { message, sticker_id, amount } => ("supersticker", message, String::new(), sticker_id, amount),
+        youtube::YouTubeEvent::Membership { message, text } => ("membership", message, text, String::new(), String::new()),
+    };
+    let (amount, currency) = price(&display);
+    json!({
+        "type": kind, "author": message.author.name, "authorId": message.author.channel_id,
+        "message": content, "sticker": sticker, "amount": amount.to_string(),
+        "currency": currency, "timestamp": message.published_at.map(|at| at.to_rfc3339()).unwrap_or_default()
+    })
+}
+
+/// Whether retrying a Twitch account lookup cannot change the outcome.
+pub(crate) fn rejected(error: &str) -> bool {
+    ["config:", "channel:", "status400", "status401", "status403"].iter().any(|prefix| error.starts_with(prefix))
 }
 
 pub async fn twitch(config: Value, events: Events) {
-    let account = match Account::load(&config).await {
-        Ok(account) => account,
-        Err(error) => { events.error(error); return; }
+    let mut delay = 1;
+    let account = loop {
+        match Account::load(&config).await {
+            Ok(account) => break account,
+            Err(error) => {
+                events.error(&error);
+                if rejected(&error) {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_secs(delay)).await;
+                delay = (delay * 2).min(60);
+            }
+        }
     };
     let chat = async {
         if !config["chat"].as_bool().unwrap_or(true) { return; }

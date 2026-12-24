@@ -77,6 +77,8 @@ public class Youtube {
             listeners.forEach(listener -> listener.onSuperChat(superChat));
             return;
         }
+        // Membership notices have no listener yet; they must not pass as paid stickers.
+        if (!type.equals("supersticker")) return;
         SuperSticker sticker = new SuperSticker(author, text(event, "amount"), text(event, "sticker"),
                 videoId, text(event, "timestamp"));
         listeners.forEach(listener -> listener.onSuperSticker(sticker));

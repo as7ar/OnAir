@@ -1,94 +1,99 @@
-use crate::net::{self, Events, Protocol, Timing};
-use futures_util::{SinkExt, StreamExt};
+use crate::net::{self, Events};
+use crate::streaming::{connect, forward, price, rejected, youtube_event};
 use serde_json::{json, Value};
+use std::convert::Infallible;
 use std::ffi::{CStr, CString};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
-use std::sync::Arc;
-use std::time::{Duration, Instant};
-use tokio::net::TcpListener;
-use tokio_tungstenite::tungstenite::Message;
+use streaming_rs::youtube::{Author, Message, YouTubeEvent};
+use streaming_rs::{Connection, Error, Event};
 
 /// Creates an event sink and its reader.
-pub fn sink() -> (Events, Receiver<String>) {
+fn sink() -> (Events, Receiver<String>) {
     let (sender, receiver) = channel();
     (Events(sender), receiver)
 }
 
-/// Waits for the next event of one type.
-pub fn wait_for(receiver: &Receiver<String>, kind: &str) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        let Ok(raw) = receiver.recv_timeout(Duration::from_millis(100)) else { continue };
-        let value: Value = serde_json::from_str(&raw).unwrap();
-        if value["type"] == kind {
-            return value;
-        }
-    }
-    panic!("no {kind} event");
+/// Drains the queued events.
+fn drain(receiver: &Receiver<String>) -> Vec<Value> {
+    receiver.try_iter().map(|raw| serde_json::from_str(&raw).unwrap()).collect()
 }
 
-struct Echo(Events);
-
-impl Protocol for Echo {
-    fn on_text(&mut self, text: &str) -> Vec<String> {
-        self.0.emit(json!({ "type": "text", "value": text }));
-        Vec::new()
-    }
+fn kinds(events: &[Value]) -> Vec<&str> {
+    events.iter().map(|event| event["type"].as_str().unwrap()).collect()
 }
 
-fn timing(idle: u64) -> Timing {
-    Timing { idle: Duration::from_secs(idle), ping_frame: None, ping_text: None, max_age: None }
+#[test]
+fn reads_displayed_prices() {
+    assert_eq!(price("₩1,000"), (1000.0, "₩".to_string()));
+    assert_eq!(price("$5.00"), (5.0, "$".to_string()));
+    assert_eq!(price("CA$2.50"), (2.5, "CA$".to_string()));
+    assert_eq!(price("SGD 1,234.56"), (1234.56, "SGD".to_string()));
+    assert_eq!(price(""), (0.0, String::new()));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn reconnects_after_server_closes_and_keeps_unicode() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("ws://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        for round in 0..2 {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            socket.send(Message::text(format!("한글 🎉 {round}"))).await.unwrap();
-            socket.close(None).await.unwrap();
-            while socket.next().await.is_some() {}
-        }
-    });
+#[test]
+fn super_chat_keeps_its_amount() {
+    let message = Message {
+        id: "1".into(),
+        author: Author { name: "닉".into(), channel_id: "c".into() },
+        published_at: None,
+        video_id: "v".into(),
+        raw: json!({}),
+    };
+    let chat = youtube_event(YouTubeEvent::SuperChat { message: message.clone(), amount: "₩10,000".into(), comment: "응원".into() });
+    assert_eq!((chat["type"].as_str(), chat["amount"].as_str()), (Some("superchat"), Some("10000")));
+    assert_eq!(chat["message"], "응원");
+    let sticker = youtube_event(YouTubeEvent::SuperSticker { message, amount: "$2.00".into(), sticker_id: "s".into() });
+    assert_eq!((sticker["amount"].as_str(), sticker["currency"].as_str()), (Some("2"), Some("$")));
+}
+
+#[test]
+fn only_permanent_twitch_errors_stop_retrying() {
+    assert!(rejected("status401: {}"));
+    assert!(rejected("channel: not found"));
+    assert!(rejected("config: token or channel missing"));
+    assert!(!rejected("http: timed out"));
+    assert!(!rejected("status503: {}"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn connect_retries_until_a_fatal_error() {
     let (events, receiver) = sink();
-    let task = tokio::spawn(async move {
-        net::supervise(events.clone(), || async {
-            net::socket(&url, &timing(5), &events, &mut Echo(events.clone())).await
-        })
-        .await
-    });
-    tokio::task::spawn_blocking(move || {
-        assert_eq!(wait_for(&receiver, "text")["value"], "한글 🎉 0");
-        assert_eq!(wait_for(&receiver, "text")["value"], "한글 🎉 1");
+    let attempts = AtomicU32::new(0);
+    let result: Option<()> = connect(&events, || {
+        let attempt = attempts.fetch_add(1, Ordering::Relaxed);
+        async move {
+            Err(if attempt < 2 { Error::Unavailable("later".into()) } else { Error::InvalidArgument("never".into()) })
+        }
+    })
+    .await;
+    assert!(result.is_none());
+    assert_eq!(attempts.load(Ordering::Relaxed), 3);
+    assert_eq!(kinds(&drain(&receiver)), ["error", "disconnected", "error", "disconnected", "error", "disconnected"]);
+}
+
+#[tokio::test]
+async fn forwards_one_open_and_skips_unmapped_messages() {
+    let (events, receiver) = sink();
+    let connection = Connection::<u8, Infallible>::spawn(|mut context| async move {
+        context.ready();
+        context.emit(Event::Connected { reconnect: false });
+        context.emit(Event::Message(0));
+        context.emit(Event::Message(7));
     })
     .await
     .unwrap();
-    task.abort();
+    forward(connection, &events, |n| if n == 0 { Value::Null } else { json!({ "type": "chat", "n": n }) }).await;
+    let received = drain(&receiver);
+    assert_eq!(kinds(&received), ["open", "chat"]);
+    assert_eq!(received[1]["n"], 7);
 }
 
-#[tokio::test]
-async fn silent_connection_is_dropped() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("ws://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.unwrap();
-        let _socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-        tokio::time::sleep(Duration::from_secs(30)).await;
-    });
-    let (events, _receiver) = sink();
-    let result = net::socket(&url, &timing(1), &events, &mut Echo(events.clone())).await;
-    assert_eq!(result.unwrap_err(), "connection went silent");
-}
-
-#[tokio::test]
-async fn refused_connection_is_an_error() {
-    let (events, _receiver) = sink();
-    let result = net::socket("ws://127.0.0.1:1", &timing(1), &events, &mut Echo(events.clone())).await;
-    assert!(result.unwrap_err().starts_with("connect failed"));
+#[test]
+fn extracts_the_body_of_an_http_error() {
+    assert_eq!(net::error_body("status403: {\"a\":1}"), json!({ "a": 1 }));
+    assert_eq!(net::error_body("http: timed out"), Value::Null);
 }
 
 /// Reads and releases a string returned through the C ABI.
@@ -129,38 +134,4 @@ fn abi_lifecycle_with_concurrent_poll_close_and_shutdown() {
         assert!(take(crate::oa_call(bad.as_ptr())).unwrap().contains("unknown request"));
         crate::oa_shutdown();
     }
-}
-
-struct LeaveOnTick(Arc<AtomicBool>);
-
-impl Protocol for LeaveOnTick {
-    fn on_text(&mut self, _text: &str) -> Vec<String> {
-        Vec::new()
-    }
-
-    fn should_leave(&mut self) -> bool {
-        self.0.load(Ordering::Relaxed)
-    }
-}
-
-#[tokio::test]
-async fn protocol_can_leave_without_incoming_frames() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("ws://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move {
-        let (stream, _) = listener.accept().await.unwrap();
-        let _socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-        tokio::time::sleep(Duration::from_secs(3)).await;
-    });
-
-    let leave = Arc::new(AtomicBool::new(false));
-    let signal = leave.clone();
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        signal.store(true, Ordering::Relaxed);
-    });
-
-    let (events, _receiver) = sink();
-    let result = net::socket(&url, &timing(5), &events, &mut LeaveOnTick(leave)).await;
-    assert!(result.is_ok());
 }

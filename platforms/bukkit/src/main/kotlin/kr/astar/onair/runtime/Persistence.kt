@@ -11,11 +11,16 @@ import kotlin.concurrent.read
 import kotlin.concurrent.write
 
 internal class YamlStore(private val file: File) {
-    private val lock = locks.computeIfAbsent(file.canonicalPath) { ReentrantReadWriteLock() }
+    private val path = file.canonicalPath
+    private val lock = locks.computeIfAbsent(path) { ReentrantReadWriteLock() }
 
+    /** 채팅마다 메인 스레드에서 호출되므로, 파일이 바뀌지 않았으면 다시 파싱하지 않습니다. 반환값은 수정하지 마세요. */
     fun read(): YamlConfiguration = lock.read {
         if (!file.exists()) return@read YamlConfiguration()
-        YamlConfiguration.loadConfiguration(file)
+        val modified = file.lastModified()
+        val size = file.length()
+        cache[path]?.takeIf { it.modified == modified && it.size == size }?.config
+            ?: YamlConfiguration.loadConfiguration(file).also { cache[path] = Snapshot(modified, size, it) }
     }
 
     fun update(block: YamlConfiguration.() -> Unit) = lock.write {
@@ -29,11 +34,16 @@ internal class YamlStore(private val file: File) {
         } catch (_: Exception) {
             Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
         }
+        cache.remove(path)
+        Unit
     }
 
     companion object {
         private val locks = ConcurrentHashMap<String, ReentrantReadWriteLock>()
+        private val cache = ConcurrentHashMap<String, Snapshot>()
     }
+
+    private class Snapshot(val modified: Long, val size: Long, val config: YamlConfiguration)
 }
 
 internal data class PlayerPreferences(

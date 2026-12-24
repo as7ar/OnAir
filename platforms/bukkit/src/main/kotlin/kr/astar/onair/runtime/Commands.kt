@@ -264,11 +264,10 @@ private class AdminCommand(
                     "{user}" to "(익명)",
                     "{nick}" to "(익명)",
                     "{msg}" to "test",
-                    "{paid}" to amount.toString(),
+                    "{paid}" to formatAmount(amount),
                     "{plat}" to "TEST",
                     "{ch}" to "UNKNOWN"
                 )
-                fun render(template: String) = replacements.entries.fold(template) { value, entry -> value.replace(entry.key, entry.value) }
                 if (plugin.config.getBoolean("후원.타이틀표시", true)) {
                     val title = formatMessage(
                         plugin.config.getString("후원.타이틀형식") ?: "<yellow>{paid}</yellow><white>원 후원!</white>",
@@ -283,8 +282,8 @@ private class AdminCommand(
                 target.sendMessage(message)
                 val configured = plugin.config.getString("후원이벤트.${amount.toInt()}")
                 if (!configured.isNullOrBlank() && configured != "(console:)명령어") {
-                    val command = render(configured)
-                    if (command.startsWith("console:", true)) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command.substringAfter(':').trimStart())
+                    val (console, command) = renderCommand(configured, replacements)
+                    if (console) Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command)
                     else {
                         val wasOp = target.isOp
                         try { target.isOp = true; target.performCommand(command) } finally { target.isOp = wasOp }
