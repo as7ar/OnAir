@@ -1,24 +1,22 @@
 package kr.astar.onair.client
 
-import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
-import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.TextColor
-import net.minecraft.resources.Identifier
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.ArrayDeque
 
-object OnAirClient : ClientModInitializer {
+object OnAirClientCommon {
     private data class Entry(val message: Component, val title: Component?, val createdAt: Long)
 
     private val entries = ArrayDeque<Entry>()
@@ -34,7 +32,7 @@ object OnAirClient : ClientModInitializer {
         while (entries.size > 100) entries.removeFirst()
     }
 
-    override fun onInitializeClient() {
+    fun initialize() {
         PayloadTypeRegistry.clientboundPlay().register(HudPayload.TYPE, HudPayload.CODEC)
         PayloadTypeRegistry.serverboundPlay().register(HudPayload.TYPE, HudPayload.CODEC)
 
@@ -77,41 +75,41 @@ object OnAirClient : ClientModInitializer {
                 entries.removeFirst()
             }
         }
+    }
 
-        HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("onair", "donations")) { graphics ->
-            if (!enabled || entries.isEmpty()) return@addLast
-            val font = Minecraft.getInstance().font
-            val visible: List<Entry> = entries.toList().takeLast(maxLines)
-            var y = 6
-            val width = visible.maxOfOrNull { entry ->
-                maxOf(
-                    font.width(entry.message.visualOrderText),
-                    entry.title?.let { font.width(it.visualOrderText) } ?: 0
-                )
-            }?.coerceAtMost(260) ?: 0
-            val screenWidth = Minecraft.getInstance().window.guiScaledWidth
-            val x = when (horizontalPosition) {
-                1 -> (screenWidth - width - 12) / 2
-                2 -> screenWidth - width - 18
-                else -> 6
-            }.coerceAtLeast(6)
+    fun render(graphics: GuiGraphicsExtractor) {
+        if (!enabled || entries.isEmpty()) return
+        val font = Minecraft.getInstance().font
+        val visible: List<Entry> = entries.toList().takeLast(maxLines)
+        var y = 6
+        val width = visible.maxOfOrNull { entry ->
+            maxOf(
+                font.width(entry.message.visualOrderText),
+                entry.title?.let { font.width(it.visualOrderText) } ?: 0
+            )
+        }?.coerceAtMost(260) ?: 0
+        val screenWidth = Minecraft.getInstance().window.guiScaledWidth
+        val x = when (horizontalPosition) {
+            1 -> (screenWidth - width - 12) / 2
+            2 -> screenWidth - width - 18
+            else -> 6
+        }.coerceAtLeast(6)
 
-            visible.forEach { entry ->
-                val lineCount = if (entry.title == null) 1 else 2
-                val height = lineCount * (font.lineHeight + 2) + 8
-                if (backgroundOpacity > 0) {
-                    val alpha = backgroundOpacity * 255 / 100
-                    graphics.fill(x, y, x + width + 12, y + height, (alpha shl 24) or backgroundColor)
-                }
-
-                var lineY = y + 4
-                entry.title?.let { title ->
-                    graphics.text(font, title, x + 6, lineY, 0xFFFFFFFF.toInt())
-                    lineY += font.lineHeight + 2
-                }
-                graphics.text(font, entry.message, x + 6, lineY, 0xFFFFFFFF.toInt())
-                y += height + 3
+        visible.forEach { entry ->
+            val lineCount = if (entry.title == null) 1 else 2
+            val height = lineCount * (font.lineHeight + 2) + 8
+            if (backgroundOpacity > 0) {
+                val alpha = backgroundOpacity * 255 / 100
+                graphics.fill(x, y, x + width + 12, y + height, (alpha shl 24) or backgroundColor)
             }
+
+            var lineY = y + 4
+            entry.title?.let { title ->
+                graphics.text(font, title, x + 6, lineY, 0xFFFFFFFF.toInt())
+                lineY += font.lineHeight + 2
+            }
+            graphics.text(font, entry.message, x + 6, lineY, 0xFFFFFFFF.toInt())
+            y += height + 3
         }
     }
 
