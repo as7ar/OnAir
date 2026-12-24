@@ -1,17 +1,13 @@
 package kr.astar.api.toonLiv;
 
 import com.google.gson.JsonObject;
-import kr.astar.api.core.NativeException;
 import kr.astar.api.core.NativeRuntime;
 import kr.astar.api.core.NativeSession;
 import kr.astar.api.toonLiv.data.Donation;
 import kr.astar.api.toonLiv.exception.TokenNotFound;
 import kr.astar.api.toonLiv.listener.ToonationEventListener;
-import kr.astar.api.toonLiv.utilities.Streamer;
 
 import java.util.List;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Future;
 
 public class Toonation {
     private final String key;
@@ -20,22 +16,6 @@ public class Toonation {
     private final NativeSession session;
     private volatile boolean timeout;
 //    private final Debugger debugger;
-
-    public static Future<Streamer> getStreamerAsync(String id) {
-        return CompletableFuture.supplyAsync(() -> getStreamer(id));
-    }
-
-    public static Streamer getStreamer(String id) {
-        JsonObject request = new JsonObject();
-        request.addProperty("kind", "toonation_streamer");
-        request.addProperty("id", id);
-        try {
-            return new Streamer(id, NativeRuntime.call(request).getAsString());
-        } catch (NativeException error) {
-            System.out.println("[Toonation] " + error.getMessage());
-            return null;
-        }
-    }
 
     public Toonation(ToonationBuilder builder) {
         this.key = builder.key;

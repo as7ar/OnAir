@@ -114,7 +114,6 @@ pub unsafe extern "C" fn oa_call(config: *const c_char) -> *mut c_char {
             let result = match config["kind"].as_str() {
                 Some("soop_live") => streaming::soop_live(&config).await,
                 Some("toonation_payload") => streaming::toonation_payload(&config).await,
-                Some("toonation_streamer") => streaming::toonation_streamer(&config).await,
                 Some("weflab_login") => streaming::weflab_login(&config).await,
                 Some("twitch_info") => streaming::twitch_info(&config).await,
                 Some("youtube_prepare") => streaming::youtube_prepare(&config).await,
