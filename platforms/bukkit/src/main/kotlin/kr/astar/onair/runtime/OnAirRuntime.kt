@@ -187,14 +187,16 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
     fun reportConnectionFailure(playerId: UUID, error: Throwable) {
         val cause = generateSequence(error) { it.cause }.last()
-        val detail = cause.message?.takeIf(String::isNotBlank)
-        val politeEnding = listOf("입니다", "습니다", "됩니다", "했습니다", "되었습니다", "없습니다", "않습니다", "해주세요", "해 주세요", "십시오")
-        val message = detail?.takeIf { value -> politeEnding.any { ending -> value.contains("$ending.") || value.trimEnd().endsWith(ending) } }
-            ?: "플랫폼 연결에 실패했습니다. 자세한 내용은 서버 로그를 확인해 주세요."
-        plugin.logger.warning("플랫폼 연결 요청이 실패했습니다: ${cause.message ?: cause.javaClass.simpleName}")
+
+        plugin.logger.warning(
+            "플랫폼 연결 요청이 실패했습니다: ${cause.message ?: cause.javaClass.simpleName}"
+        )
+
         onMainThread {
             Bukkit.getPlayer(playerId)?.let { player ->
-                messages.sendRaw(player, "<red>$message</red>")
+                cause.message
+                    ?.takeIf(String::isNotBlank)
+                    ?.let { messages.sendRaw(player, "<red>$it</red>") }
             }
         }
     }
@@ -291,7 +293,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     }
 
     override fun donation(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?, amount: Double) {
-        if (!amount.isFinite() || amount <= 0.0) return
+        if (!amount.isFinite() || amount </*=*/ 0.0) return
         dispatch(ownerId) { player ->
             val identity = players.channel(ownerId, platform)
             val resolvedName = nickname

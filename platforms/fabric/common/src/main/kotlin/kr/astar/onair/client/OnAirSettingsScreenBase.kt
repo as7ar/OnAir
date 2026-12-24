@@ -105,7 +105,7 @@ abstract class OnAirSettingsScreenBase protected constructor(
 
         graphics.fill(x, y, x + panelWidth, y + 54, 0xFF3C3D3E.toInt())
         graphics.fill(x, y + 53, x + panelWidth, y + 55, 0xFF3B8327.toInt())
-        graphics.fill(x + 16, y + 15, x + 19, y + 38, 0xFF45BDEB.toInt())
+        graphics.fill(x + 16, y + 15, x + 19, y + 38, 0x9ada7e.toInt())
         text(graphics, "OnAir", x + 29, y + 13, 0xFFFFFFFF.toInt())
         text(graphics, if (admin) "ADMINISTRATION" else "STREAM SETTINGS", x + 29, y + 29, 0xFFB1B2B5.toInt())
 
