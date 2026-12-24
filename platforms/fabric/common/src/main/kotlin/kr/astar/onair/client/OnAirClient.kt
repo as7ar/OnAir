@@ -80,14 +80,16 @@ object OnAirClientCommon {
     fun render(graphics: GuiGraphicsExtractor) {
         if (!enabled || entries.isEmpty()) return
         val font = Minecraft.getInstance().font
-        val visible: List<Entry> = entries.toList().takeLast(maxLines)
-        var y = 6
-        val width = visible.maxOfOrNull { entry ->
-            maxOf(
-                font.width(entry.message.visualOrderText),
-                entry.title?.let { font.width(it.visualOrderText) } ?: 0
-            )
-        }?.coerceAtMost(260) ?: 0
+        val visible = entries.toList().takeLast(maxLines)
+        val maxTextWidth = 260
+        val wrapped = visible.map { entry ->
+            val titleLines = entry.title?.let { font.split(it, maxTextWidth) }.orEmpty()
+            val messageLines = font.split(entry.message, maxTextWidth)
+            Triple(entry, titleLines, messageLines)
+        }
+        val width = wrapped.maxOfOrNull { (_, titleLines, messageLines) ->
+            (titleLines + messageLines).maxOfOrNull(font::width) ?: 0
+        }?.coerceAtLeast(1) ?: 1
         val screenWidth = Minecraft.getInstance().window.guiScaledWidth
         val x = when (horizontalPosition) {
             1 -> (screenWidth - width - 12) / 2
@@ -95,8 +97,9 @@ object OnAirClientCommon {
             else -> 6
         }.coerceAtLeast(6)
 
-        visible.forEach { entry ->
-            val lineCount = if (entry.title == null) 1 else 2
+        var y = 6
+        wrapped.forEach { (_, titleLines, messageLines) ->
+            val lineCount = titleLines.size + messageLines.size
             val height = lineCount * (font.lineHeight + 2) + 8
             if (backgroundOpacity > 0) {
                 val alpha = backgroundOpacity * 255 / 100
@@ -104,11 +107,10 @@ object OnAirClientCommon {
             }
 
             var lineY = y + 4
-            entry.title?.let { title ->
-                graphics.text(font, title, x + 6, lineY, 0xFFFFFFFF.toInt())
+            (titleLines + messageLines).forEach { line ->
+                graphics.text(font, line, x + 6, lineY, 0xFFFFFFFF.toInt())
                 lineY += font.lineHeight + 2
             }
-            graphics.text(font, entry.message, x + 6, lineY, 0xFFFFFFFF.toInt())
             y += height + 3
         }
     }
