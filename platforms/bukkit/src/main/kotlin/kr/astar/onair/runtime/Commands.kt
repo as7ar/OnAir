@@ -103,7 +103,8 @@ private class UserCommand(
                 }
             }
             "설정" -> updateSetting(player, args)
-            "도움말", null -> help(sender, "command.oa.help")
+            "도움말" -> help(sender, "command.oa.help")
+            null -> if (!runtime.openUserSettings(player)) help(sender, "command.oa.help")
             else -> help(sender, "command.oa.help")
         }
         return true
@@ -236,6 +237,12 @@ private class AdminCommand(
                 messages.sendRaw(sender, "<green>${amount}원 후원 명령어를 저장했습니다.</green>")
             }
             "도움말" -> messages.sendList(sender, "command.oadmin.help", mapOf("command" to label))
+            null -> {
+                val player = sender as? Player
+                if (player == null || !runtime.openAdminSettings(player)) {
+                    messages.sendList(sender, "command.oadmin.help", mapOf("command" to label))
+                }
+            }
             "후원테스트" -> {
                 val amount = args.getOrNull(1)?.toDoubleOrNull()
                 val targetName = args.getOrNull(2)

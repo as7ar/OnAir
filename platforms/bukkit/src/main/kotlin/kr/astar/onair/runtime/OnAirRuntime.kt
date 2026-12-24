@@ -40,6 +40,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private var placeholder: AutoCloseable? = null
     @Volatile
     private var stopped = false
+    private var canvasUiEnabled = false
 
     fun start() {
         plugin.saveDefaultConfig()
@@ -50,6 +51,13 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         plugin.saveResource("command.yml", false)
         messages.load()
         clientHud.register()
+        if (supportsCanvasUi()) {
+            canvasUiEnabled = runCatching {
+                CanvasSettingsMenu.start(plugin, this)
+                true
+            }.onFailure { plugin.logger.warning("Canvas 설정 GUI 초기화 실패: ${it.message}") }
+                .getOrDefault(false)
+        }
         chzzk = createChzzkClient()
         adapters = AdapterRegistry(listOf(
             ChzzkAdapter(chzzk),
@@ -244,6 +252,16 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         }
     }
 
+    fun openUserSettings(player: Player): Boolean = canvasUiEnabled && CanvasSettingsMenu.openUser(player)
+    fun openAdminSettings(player: Player): Boolean = canvasUiEnabled && CanvasSettingsMenu.openAdmin(player)
+
+    private fun supportsCanvasUi(): Boolean {
+        val version = Bukkit.getMinecraftVersion().split(".")
+        val major = version.getOrNull(0)?.toIntOrNull() ?: return false
+        val minor = version.getOrNull(1)?.toIntOrNull() ?: return false
+        return major > 26 || (major == 26 && minor >= 3)
+    }
+
     fun disconnectAll(playerId: UUID) = StreamingPlatform.entries.forEach { disconnect(playerId, it) }
     fun connections(playerId: UUID) = players.connections(playerId)
     fun preferences(playerId: UUID) = players.preferences(playerId)
@@ -259,6 +277,10 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         sessions.clear()
         connectionExecutor.shutdownNow()
         if (::commandRegistry.isInitialized) commandRegistry.close()
+        if (canvasUiEnabled) {
+            CanvasSettingsMenu.stop()
+            canvasUiEnabled = false
+        }
         placeholder?.close()
         placeholder = null
         if (::velocity.isInitialized) velocity.close()
