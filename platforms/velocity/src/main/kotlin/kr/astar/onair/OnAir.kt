@@ -97,13 +97,23 @@ class OnAir @Inject constructor(
         }
     }
 
-    private fun send(owner: UUID, message: Message): Boolean =
-        server.getPlayer(owner).orElse(null)?.currentServer?.orElse(null)
-            ?.sendPluginMessage(identifier, StreamProtocol.encode(message)) ?: false
+    private fun send(target: ServerConnection, message: Message): Boolean =
+        target.server.sendPluginMessage(identifier, StreamProtocol.encode(message))
 
-    private fun restorePlayer(owner: UUID) {
+    private fun restorePlayer(owner: UUID, target: ServerConnection? = null) {
+        val connection = target
+            ?: server.getPlayer(owner).orElse(null)?.currentServer?.orElse(null)
+            ?: return
+
         identities.filterKeys { it.first == owner }.values.forEach { identity ->
-            send(owner, Message(Type.RESTORE, owner.toString(), identity.platform.name, identity.channelId, identity.displayName))
+            val sent = send(
+                connection,
+                Message(Type.RESTORE, owner.toString(), identity.platform.name, identity.channelId, identity.displayName)
+            )
+            if (!sent) {
+                logger.warn("스트리밍 연결 정보 복원 패킷 전송 실패: player={}, platform={}, server={}",
+                    owner, identity.platform, connection.server.serverInfo.name)
+            }
         }
     }
 
@@ -117,7 +127,7 @@ class OnAir @Inject constructor(
         if (source.player.uniqueId != owner) return
 
         when (packet.type) {
-            Type.READY -> restorePlayer(owner)
+            Type.READY -> restorePlayer(owner, source)
             Type.CONNECT -> {
                 val platform = packet.platform?.let(Platform::parse) ?: return
                 val channelId = packet.channelId?.takeIf(String::isNotBlank) ?: return
@@ -125,7 +135,7 @@ class OnAir @Inject constructor(
                 val previous = identities[owner to platform]
                 val currentOwner = owners[platform to channelId]
                 if (currentOwner != null && currentOwner != owner) {
-                    send(owner, Message(Type.FAILURE, owner.toString(), platform.name,
+                    send(source, Message(Type.FAILURE, owner.toString(), platform.name,
                         content = "이미 다른 플레이어가 등록한 채널입니다."))
                     return
                 }
@@ -134,10 +144,10 @@ class OnAir @Inject constructor(
                     identities[owner to platform] = identity
                     owners[platform to channelId] = owner
                     if (previous != null && previous.channelId != channelId) owners.remove(platform to previous.channelId, owner)
-                    send(owner, Message(Type.CONNECTED, owner.toString(), platform.name, channelId, identity.displayName))
+                    send(source, Message(Type.CONNECTED, owner.toString(), platform.name, channelId, identity.displayName))
                 } catch (error: Throwable) {
                     logger.error("스트리밍 연결 정보 저장 실패", error)
-                    send(owner, Message(Type.FAILURE, owner.toString(), platform.name, content = "연결 정보를 저장하지 못했습니다."))
+                    send(source, Message(Type.FAILURE, owner.toString(), platform.name, content = "연결 정보를 저장하지 못했습니다."))
                 }
             }
             Type.DISCONNECT -> {
@@ -146,7 +156,7 @@ class OnAir @Inject constructor(
                 try {
                     removeConnection(owner, platform)
                     identity?.let { owners.remove(platform to it.channelId, owner) }
-                    send(owner, Message(Type.DISCONNECTED, owner.toString(), platform.name))
+                    send(source, Message(Type.DISCONNECTED, owner.toString(), platform.name))
                 } catch (error: Throwable) {
                     logger.error("스트리밍 연결 정보 삭제 실패", error)
                     identity?.let { identities[owner to platform] = it }
@@ -158,6 +168,6 @@ class OnAir @Inject constructor(
 
     @Subscribe
     fun onServerConnected(event: ServerConnectedEvent) {
-        restorePlayer(event.player.uniqueId)
+        restorePlayer(event.player.uniqueId, event.server)
     }
 }
