@@ -134,7 +134,7 @@ internal class ToonationAdapter(
     override val platform = StreamingPlatform.TOONATION
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
-        val display = channelId
+        val display = "투네이션"
         val listener = object : ToonationEventListener {
             override fun onDonation(donation: ToonationDonation) {
                 val owner = resolveOwner(donation.alertBox) ?: return
