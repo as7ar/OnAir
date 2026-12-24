@@ -7,6 +7,7 @@ import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.TextColor
@@ -20,6 +21,11 @@ object OnAirClientCommon {
     private data class Entry(val message: Component, val title: Component?, val createdAt: Long)
 
     private val entries = ArrayDeque<Entry>()
+    var screenSetter: ((Screen?) -> Unit)? = null
+
+    fun openScreen(screen: Screen?) {
+        screenSetter?.invoke(screen)
+    }
     private var enabled = true
     private var maxLines = 5
     private var durationSeconds = 8
@@ -54,15 +60,13 @@ object OnAirClientCommon {
                             val count = input.readInt().coerceIn(0, 7)
                             val connections = List(count) { "${input.readUTF()}: ${input.readUTF()}" }
                             Minecraft.getInstance().execute {
-                                Minecraft.getInstance().setScreen(
-                                    OnAirSettingsScreen.user(chat, donations, serverAudience, position, connections)
-                                )
+                                openScreen(OnAirSettingsScreen.user(chat, donations, serverAudience, position, connections))
                             }
                         }
                         6 -> {
                             val titleEnabled = input.readBoolean()
                             Minecraft.getInstance().execute {
-                                Minecraft.getInstance().setScreen(OnAirSettingsScreen.admin(titleEnabled))
+                                openScreen(OnAirSettingsScreen.admin(titleEnabled))
                             }
                         }
                         2 -> {
