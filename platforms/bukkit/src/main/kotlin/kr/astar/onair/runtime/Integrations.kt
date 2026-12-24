@@ -79,6 +79,13 @@ internal class VelocityBridge(
                 kr.astar.onair.velocity.StreamProtocol.Type.CONNECT, player.uniqueId.toString(),
                 platform.name, id, display
             ))
+            java.util.concurrent.CompletableFuture.delayedExecutor(15, java.util.concurrent.TimeUnit.SECONDS).execute {
+                if (pending.remove(key, result)) {
+                    result.completeExceptionally(java.util.concurrent.TimeoutException(
+                        "${platform.name} 연결 응답 시간이 초과되었습니다."
+                    ))
+                }
+            }
         } catch (error: Throwable) {
             pending.remove(key, result)
             result.completeExceptionally(error)
@@ -114,7 +121,12 @@ internal class VelocityBridge(
                 if (platform != null) runtime.proxyDisconnected(owner, platform)
             }
             kr.astar.onair.velocity.StreamProtocol.Type.FAILURE -> {
-                if (key != null) pending.remove(key)?.completeExceptionally(IllegalStateException(packet.content ?: "연결에 실패했습니다."))
+                if (key != null) {
+                    val error = IllegalStateException(packet.content ?: "연결에 실패했습니다.")
+                    val request = pending.remove(key)
+                    if (request != null) request.completeExceptionally(error)
+                    else runtime.proxySyncFailed(owner, platform)
+                }
             }
             kr.astar.onair.velocity.StreamProtocol.Type.CHAT -> if (platform != null)
                 runtime.chat(owner, platform, packet.nickname, packet.content)

@@ -36,10 +36,29 @@ object StreamProtocol {
         if (data.isEmpty() || data.size > 32766) return null
         return try {
             gson.fromJson(String(data, Charsets.UTF_8), Message::class.java)
-                ?.takeIf { it.version == VERSION && it.type != null && it.owner() != null }
-        } catch (_: JsonParseException) {
-            null
-        } catch (_: IllegalArgumentException) {
+                ?.takeIf { message ->
+                    message.version == VERSION &&
+                        message.type != null &&
+                        message.owner() != null &&
+                        message.platform?.let { it.isNotBlank() && it.length <= 32 } != false &&
+                        message.channelId?.length?.let { it <= 256 } != false &&
+                        message.displayName?.length?.let { it <= 128 } != false &&
+                        message.nickname?.length?.let { it <= 128 } != false &&
+                        message.content?.length?.let { it <= 8192 } != false &&
+                        when (message.type) {
+                            Type.SYNC -> true
+                            Type.CONNECT, Type.DISCONNECT, Type.CONNECTED, Type.DISCONNECTED,
+                            Type.CHAT, Type.DONATION, Type.SUBSCRIPTION, Type.FAILURE ->
+                                !message.platform.isNullOrBlank()
+                        } &&
+                        (message.type != Type.CONNECT && message.type != Type.CONNECTED ||
+                            !message.channelId.isNullOrBlank()) &&
+                        (message.type != Type.DONATION ||
+                            message.amount?.let { it.isFinite() && it >= 0.0 } == true) &&
+                        (message.type != Type.SUBSCRIPTION ||
+                            (message.month ?: 0) >= 0 && (message.tier ?: 0) >= 0)
+                }
+        } catch (_: RuntimeException) {
             null
         }
     }

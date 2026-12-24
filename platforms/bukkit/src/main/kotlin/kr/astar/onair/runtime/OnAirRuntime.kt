@@ -270,11 +270,26 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         val player = Bukkit.getPlayer(playerId) ?: return
         val owner = ownership.owner(identity.platform, identity.channelId)
         check(owner == null || owner == playerId) { "이미 다른 플레이어가 등록한 채널입니다." }
+        val previous = players.channel(playerId, identity.platform)
         players.putConnection(playerId, identity)
         ownership.claim(identity.platform, identity.channelId, playerId)
+        if (previous != null && previous.channelId != identity.channelId) {
+            ownership.release(previous.platform, previous.channelId, playerId)
+        }
         proxySynced.computeIfAbsent(playerId) { ConcurrentHashMap.newKeySet() }.add(identity.platform)
         Bukkit.getPluginManager().callEvent(StreamConnectedEvent(player, identity))
         messages.sendRaw(player, "<green>${settings.platformName(identity.platform)} 연결되었습니다: ${identity.displayName}</green>")
+    }
+
+    internal fun proxySyncStarted(playerId: UUID) {
+        proxySynced[playerId] = ConcurrentHashMap.newKeySet()
+    }
+
+    internal fun proxySyncFailed(playerId: UUID, platform: StreamingPlatform) {
+        proxySynced[playerId]?.add(platform)
+        Bukkit.getPlayer(playerId)?.let { player ->
+            messages.sendRaw(player, "<red>${settings.platformName(platform)} 연결 복구에 실패했습니다. 다시 등록해주세요.</red>")
+        }
     }
 
     internal fun proxyDisconnected(playerId: UUID, platform: StreamingPlatform) {
@@ -425,7 +440,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
                 if (stopped || !event.player.isOnline) return@Runnable
                 if (proxyEnabled) {
-                    proxySynced.remove(event.player.uniqueId)
+                    proxySyncStarted(event.player.uniqueId)
                     velocity.sync(event.player)
                     return@Runnable
                 }

@@ -111,9 +111,9 @@ class OnAir @Inject constructor(
         server.channelRegistrar.register(identifier)
     }
 
-    private fun send(owner: UUID, message: Message) {
-        server.getPlayer(owner).orElse(null)?.currentServer?.orElse(null)
-            ?.sendPluginMessage(identifier, StreamProtocol.encode(message))
+    private fun send(owner: UUID, message: Message): Boolean {
+        return server.getPlayer(owner).orElse(null)?.currentServer?.orElse(null)
+            ?.sendPluginMessage(identifier, StreamProtocol.encode(message)) ?: false
     }
 
     private fun connected(owner: UUID, identity: StreamIdentity) {
@@ -135,10 +135,13 @@ class OnAir @Inject constructor(
                 Type.SYNC -> {
                     val player = server.getPlayer(owner).orElse(null)
                     if (player != null) {
-                        identities.filterKeys { it.first == owner }.forEach { (key, identity) ->
+                        identities.filterKeys { it.first == owner }.toList().forEach { (key, identity) ->
                             val active = sessions[key]
                             if (active != null) {
-                                connected(owner, active.identity)
+                                if (!send(owner, Message(Type.CONNECTED, owner.toString(), active.identity.platform.name,
+                                        active.identity.channelId, active.identity.displayName))) {
+                                    logger.warn("플레이어에게 연결 상태를 전달하지 못했습니다: $owner")
+                                }
                             } else {
                                 runCatching {
                                     val restored = adapters.get(identity.platform).connect(
@@ -147,7 +150,10 @@ class OnAir @Inject constructor(
                                     sessions[key] = restored
                                     owners[identity.platform to restored.identity.channelId] = owner
                                     identities[key] = restored.identity
-                                    connected(owner, restored.identity)
+                                    if (!send(owner, Message(Type.CONNECTED, owner.toString(), restored.identity.platform.name,
+                                            restored.identity.channelId, restored.identity.displayName))) {
+                                        logger.warn("복구된 연결 상태를 플레이어에게 전달하지 못했습니다: $owner")
+                                    }
                                 }.onFailure { error ->
                                     logger.warn("플랫폼 세션 복구 실패 (${identity.platform})", error)
                                     send(owner, Message(Type.FAILURE, owner.toString(), identity.platform.name,
@@ -224,10 +230,24 @@ class OnAir @Inject constructor(
     @Subscribe
     fun onShutdown(event: ProxyShutdownEvent) {
         executor.execute {
-            sessions.keys.toList().forEach { (owner, platform) -> closeSession(owner, platform) }
-            if (::chzzk.isInitialized) runCatching { chzzk.close() }
+            try {
+                sessions.keys.toList().forEach { (owner, platform) -> closeSession(owner, platform) }
+                if (::chzzk.isInitialized) runCatching { chzzk.close() }
+            } finally {
+                runCatching { NativeRuntime.shutdown() }
+                    .onFailure { logger.warn("네이티브 런타임 종료 실패", it) }
+            }
         }
         executor.shutdown()
+        try {
+            if (!executor.awaitTermination(15, TimeUnit.SECONDS)) {
+                logger.warn("세션 종료 대기 시간이 초과되어 작업 실행기를 강제 종료합니다.")
+                executor.shutdownNow()
+            }
+        } catch (error: InterruptedException) {
+            executor.shutdownNow()
+            Thread.currentThread().interrupt()
+        }
     }
 
     override fun chat(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?) {
