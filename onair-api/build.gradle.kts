@@ -26,6 +26,10 @@ fassionfruit {
             system.set(NativeBuildSystem.CARGO)
             profile.set("Release")
             arguments.set(emptyList())
+            crossPlatform(
+                io.github.fassionfruit.gradle.Platforms.LINUX_X86_64,
+                io.github.fassionfruit.gradle.Platforms.WINDOWS_X86_64
+            )
         }
     }
 }

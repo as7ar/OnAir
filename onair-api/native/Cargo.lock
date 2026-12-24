@@ -135,6 +135,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "cime-rs"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "15f4b10aea20f68ea7e8a1c6c101250b55405552fd3ba879797f31e5eec7fc94"
+dependencies = [
+ "reqwest",
+ "serde_json",
+ "streaming-core-rs",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1222,6 +1235,7 @@ version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a38f6bbdefc5f754797c6d836287e6046e5fd007a4bff3e4b0c9f24bcc576229"
 dependencies = [
+ "cime-rs",
  "soop-rs",
  "streaming-core-rs",
  "toonation-rs",

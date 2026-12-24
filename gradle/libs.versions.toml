@@ -13,7 +13,7 @@ anvilgui = "1.10.6-SNAPSHOT"
 adventure-minimessage = "5.2.0"
 adventure-legacy = "5.2.0"
 fruit = "0.6.1"
-fassionfruit-plugin = "0.6.1"
+fassionfruit-plugin = "0.6.2"
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
