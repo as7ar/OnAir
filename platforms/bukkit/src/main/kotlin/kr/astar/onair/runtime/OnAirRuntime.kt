@@ -32,6 +32,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private val clientHud = ClientHudManager(plugin, players)
     private val ownership = ChannelOwnershipRepository(plugin.dataFolder.resolve("connection"))
     private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
+    private val proxyConnections = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, StreamIdentity>()
     private val claimedChannels = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, Set<String>>()
     private val connectionVersions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, AtomicLong>()
     private val connectionExecutor: ExecutorService = Executors.newFixedThreadPool(3) { task ->
@@ -235,10 +236,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
     fun disconnect(playerId: UUID, platform: StreamingPlatform): Boolean {
         lastReceived.remove(playerId to platform)
-        if (proxyEnabled) {
-            if (players.channel(playerId, platform) == null) return false
-            return velocity.disconnect(playerId, platform)
-        }
+        if (proxyEnabled) return velocity.disconnect(playerId, platform)
         val key = playerId to platform
         connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
         val session = sessions.remove(key)
@@ -267,14 +265,8 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
     internal fun proxyConnected(playerId: UUID, identity: StreamIdentity) {
         val player = Bukkit.getPlayer(playerId) ?: return
-        val owner = ownership.owner(identity.platform, identity.channelId)
-        check(owner == null || owner == playerId) { "이미 다른 플레이어가 등록한 채널입니다." }
-        val previous = players.channel(playerId, identity.platform)
-        players.putConnection(playerId, identity)
-        ownership.claim(identity.platform, identity.channelId, playerId)
-        if (previous != null && previous.channelId != identity.channelId) {
-            ownership.release(previous.platform, previous.channelId, playerId)
-        }
+        val key = playerId to identity.platform
+        val previous = proxyConnections.put(key, identity)
         if (previous == identity) return
         Bukkit.getPluginManager().callEvent(StreamConnectedEvent(player, identity))
         messages.sendRaw(player, "<green>${settings.platformName(identity.platform)} 연결되었습니다: ${identity.displayName}</green>")
@@ -287,24 +279,34 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     }
 
     internal fun proxyDisconnected(playerId: UUID, platform: StreamingPlatform) {
-        val identity = players.channel(playerId, platform) ?: return
-        players.removeConnection(playerId, platform)
-        ownership.release(platform, identity.channelId, playerId)
+        val identity = proxyConnections.remove(playerId to platform) ?: return
         Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
+    }
+
+    private fun detachProxyPlayer(playerId: UUID) {
+        StreamingPlatform.entries.forEach { platform ->
+            val identity = proxyConnections.remove(playerId to platform) ?: return@forEach
+            Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
+        }
     }
 
     fun disconnectAll(playerId: UUID) = StreamingPlatform.entries.forEach { disconnect(playerId, it) }
     fun lastReceived(playerId: UUID, platform: StreamingPlatform): java.time.Instant? =
         lastReceived[playerId to platform]
 
-    fun connections(playerId: UUID) = players.connections(playerId)
+    fun connections(playerId: UUID) = if (proxyEnabled) {
+        proxyConnections.filterKeys { it.first == playerId }.values.toList()
+    } else players.connections(playerId)
     fun preferences(playerId: UUID) = players.preferences(playerId)
     fun updatePreference(playerId: UUID, path: String, value: Any?) = players.update(playerId, path, value)
     fun openUserSettings(player: Player) = clientHud.openUserSettings(player)
     fun openAdminSettings(player: Player) = clientHud.openAdminSettings(player)
     fun updateHudPosition(player: Player, position: String) = clientHud.updatePosition(player, position)
-    fun identity(playerId: UUID, platform: StreamingPlatform) = players.channel(playerId, platform)
-    fun owner(channelId: String) = ownership.owner(channelId)
+    fun identity(playerId: UUID, platform: StreamingPlatform) =
+        if (proxyEnabled) proxyConnections[playerId to platform] else players.channel(playerId, platform)
+    fun owner(channelId: String): UUID? = if (proxyEnabled) {
+        proxyConnections.entries.firstOrNull { it.value.channelId == channelId }?.key?.first
+    } else ownership.owner(channelId)
 
     fun stop() {
         if (stopped) return
@@ -327,7 +329,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     override fun chat(ownerId: UUID, platform: StreamingPlatform, nickname: String?, content: String?) {
         dispatch(ownerId) { player ->
             lastReceived[ownerId to platform] = java.time.Instant.now()
-            val identity = players.channel(ownerId, platform)
+            val identity = this.identity(ownerId, platform)
             val payload = StreamMessage(ownerId, platform, nickname, content)
             val preference = players.preferences(ownerId)
             if (preference.chatEnabled) {
@@ -343,7 +345,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         if (!amount.isFinite() || amount </*=*/ 0.0) return
         dispatch(ownerId) { player ->
             lastReceived[ownerId to platform] = java.time.Instant.now()
-            val identity = players.channel(ownerId, platform)
+            val identity = this.identity(ownerId, platform)
             val resolvedName = nickname
             val payload = StreamDonation(ownerId, platform, resolvedName, content, amount)
             val preference = players.preferences(ownerId)
@@ -421,7 +423,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
                 if (stopped || !event.player.isOnline) return@Runnable
                 if (proxyEnabled) {
-                    velocity.sync(event.player, players.connections(event.player.uniqueId))
+                    velocity.sync(event.player)
                     return@Runnable
                 }
                 players.connections(event.player.uniqueId).forEach { identity ->
@@ -436,7 +438,8 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
         @EventHandler
         fun onQuit(event: PlayerQuitEvent) {
-            if (!proxyEnabled) suspendPlayer(event.player.uniqueId)
+            if (proxyEnabled) detachProxyPlayer(event.player.uniqueId)
+            else suspendPlayer(event.player.uniqueId)
             StreamingPlatform.entries.forEach { lastReceived.remove(event.player.uniqueId to it) }
         }
     }

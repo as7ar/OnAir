@@ -4,6 +4,7 @@ import com.google.inject.Inject
 import com.velocitypowered.api.event.Subscribe
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PluginMessageEvent
+import com.velocitypowered.api.event.player.ServerConnectedEvent
 import com.velocitypowered.api.event.proxy.ProxyInitializeEvent
 import com.velocitypowered.api.event.proxy.ProxyShutdownEvent
 import com.velocitypowered.api.plugin.Plugin
@@ -42,8 +43,10 @@ class OnAir @Inject constructor(
     private val identifier = MinecraftChannelIdentifier.from(StreamProtocol.CHANNEL)
     private val executor = Executors.newSingleThreadExecutor()
     private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
+    private val identities = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, StreamIdentity>()
     private val owners = ConcurrentHashMap<Pair<StreamingPlatform, String>, UUID>()
     private val properties = Properties()
+    private lateinit var settingsFile: Path
     private lateinit var adapters: AdapterRegistry
     private lateinit var chzzk: Chzzk
 
@@ -54,6 +57,7 @@ class OnAir @Inject constructor(
         NativeRuntime.start()
         Files.createDirectories(directory)
         val file = directory.resolve("streaming.properties")
+        settingsFile = file
         if (Files.exists(file)) Files.newInputStream(file).use { properties.load(it) }
         else Files.newOutputStream(file).use {
             properties.setProperty("debug", "false")
@@ -74,6 +78,7 @@ class OnAir @Inject constructor(
             properties.setProperty("cime.api.refreshToken", "")
             properties.store(it, "OnAir streaming")
         }
+        loadConnections()
         val debug = value("debug").toBoolean()
         chzzk = Chzzk {
             this.debug = debug
@@ -110,6 +115,41 @@ class OnAir @Inject constructor(
         server.channelRegistrar.register(identifier)
     }
 
+    private fun connectionKey(owner: UUID, platform: StreamingPlatform, field: String) =
+        "connection.$owner.${platform.name}.$field"
+
+    private fun persistConnection(owner: UUID, identity: StreamIdentity) {
+        synchronized(properties) {
+            properties.setProperty(connectionKey(owner, identity.platform, "id"), identity.channelId)
+            properties.setProperty(connectionKey(owner, identity.platform, "display"), identity.displayName)
+            Files.newOutputStream(settingsFile).use { properties.store(it, "OnAir streaming") }
+        }
+    }
+
+    private fun removePersistedConnection(owner: UUID, platform: StreamingPlatform) {
+        synchronized(properties) {
+            properties.remove(connectionKey(owner, platform, "id"))
+            properties.remove(connectionKey(owner, platform, "display"))
+            Files.newOutputStream(settingsFile).use { properties.store(it, "OnAir streaming") }
+        }
+    }
+
+    private fun loadConnections() {
+        properties.stringPropertyNames().filter {
+            it.startsWith("connection.") && it.endsWith(".id")
+        }.forEach { key ->
+            val parts = key.removePrefix("connection.").removeSuffix(".id").split(".")
+            if (parts.size != 2) return@forEach
+            val owner = runCatching { UUID.fromString(parts[0]) }.getOrNull() ?: return@forEach
+            val platform = StreamingPlatform.parse(parts[1]) ?: return@forEach
+            val channelId = properties.getProperty(key)?.takeIf(String::isNotBlank) ?: return@forEach
+            val displayName = properties.getProperty(connectionKey(owner, platform, "display")).orEmpty()
+            val identity = StreamIdentity(platform, channelId, displayName)
+            identities[owner to platform] = identity
+            owners[platform to channelId] = owner
+        }
+    }
+
     private fun send(owner: UUID, message: Message): Boolean {
         return server.getPlayer(owner).orElse(null)?.currentServer?.orElse(null)
             ?.sendPluginMessage(identifier, StreamProtocol.encode(message)) ?: false
@@ -133,42 +173,7 @@ class OnAir @Inject constructor(
             when (packet.type) {
                 Type.SYNC -> {
                     val player = server.getPlayer(owner).orElse(null)
-                    if (player != null) {
-                        val desired = packet.connections.orEmpty().mapNotNull { connection ->
-                            val target = StreamingPlatform.parse(connection.platform) ?: return@mapNotNull null
-                            target to StreamIdentity(target, connection.channelId, connection.displayName)
-                        }.toMap()
-
-                        sessions.keys.filter { key ->
-                            key.first == owner && desired[key.second]?.channelId != sessions[key]?.identity?.channelId
-                        }.forEach { (_, target) -> closeSession(owner, target) }
-
-                        desired.forEach { (target, identity) ->
-                            val key = owner to target
-                            val active = sessions[key]
-                            if (active != null) {
-                                connected(owner, active.identity)
-                            } else {
-                                runCatching {
-                                    if (target == StreamingPlatform.CHZZK) validateChzzk(identity.channelId)
-                                    val restored = adapters.get(target).connect(
-                                        owner, player.username, identity.channelId, identity.displayName, this
-                                    )
-                                    val claim = target to restored.identity.channelId
-                                    check(owners[claim] == null || owners[claim] == owner) {
-                                        "이미 다른 플레이어가 등록한 채널입니다."
-                                    }
-                                    sessions[key] = restored
-                                    owners[claim] = owner
-                                    connected(owner, restored.identity)
-                                }.onFailure { error ->
-                                    logger.warn("플랫폼 세션 복구 실패 ($target)", error)
-                                    send(owner, Message(Type.FAILURE, owner.toString(), target.name,
-                                        content = error.message ?: "연결 복구에 실패했습니다."))
-                                }
-                            }
-                        }
-                    }
+                    if (player != null) restorePlayer(owner, player.username)
                     send(owner, Message(Type.SYNCED, owner.toString()))
                 }
                 Type.CONNECT -> {
@@ -186,12 +191,14 @@ class OnAir @Inject constructor(
                             session.close()
                             error("이미 다른 플레이어가 등록한 채널입니다.")
                         }
+                        persistConnection(owner, session.identity)
+                        val previousIdentity = identities.put(key, session.identity)
                         sessions[key] = session
-                        owners[actual] = owner
-                        if (old != null) {
-                            if (old.identity.channelId != session.identity.channelId) owners.remove(platform to old.identity.channelId, owner)
-                            runCatching { old.close() }
+                        if (previousIdentity != null && previousIdentity.channelId != session.identity.channelId) {
+                            owners.remove(platform to previousIdentity.channelId, owner)
                         }
+                        owners[actual] = owner
+                        if (old != null) runCatching { old.close() }
                         connected(owner, session.identity)
                     } catch (error: Throwable) {
                         logger.warn("플랫폼 연결 실패", error)
@@ -200,6 +207,9 @@ class OnAir @Inject constructor(
                 }
                 Type.DISCONNECT -> if (platform != null) {
                     closeSession(owner, platform)
+                    val identity = identities.remove(owner to platform)
+                    removePersistedConnection(owner, platform)
+                    identity?.let { owners.remove(platform to it.channelId, owner) }
                     send(owner, Message(Type.DISCONNECTED, owner.toString(), platform.name))
                 }
                 else -> Unit
@@ -222,8 +232,41 @@ class OnAir @Inject constructor(
 
     private fun closeSession(owner: UUID, platform: StreamingPlatform) {
         val session = sessions.remove(owner to platform) ?: return
-        owners.remove(platform to session.identity.channelId, owner)
         runCatching { session.close() }.onFailure { logger.warn("세션 종료 실패", it) }
+    }
+
+    private fun restorePlayer(owner: UUID, username: String) {
+        identities.filterKeys { it.first == owner }.forEach { (key, identity) ->
+            val active = sessions[key]
+            if (active != null) {
+                connected(owner, active.identity)
+                return@forEach
+            }
+            runCatching {
+                if (identity.platform == StreamingPlatform.CHZZK) validateChzzk(identity.channelId)
+                val restored = adapters.get(identity.platform).connect(
+                    owner, username, identity.channelId, identity.displayName, this
+                )
+                val claim = identity.platform to restored.identity.channelId
+                check(owners[claim] == null || owners[claim] == owner) {
+                    "이미 다른 플레이어가 등록한 채널입니다."
+                }
+                sessions[key] = restored
+                owners[claim] = owner
+                connected(owner, restored.identity)
+            }.onFailure { error ->
+                logger.warn("플랫폼 세션 복구 실패 (${identity.platform})", error)
+                send(owner, Message(Type.FAILURE, owner.toString(), identity.platform.name,
+                    content = error.message ?: "연결 복구에 실패했습니다."))
+            }
+        }
+    }
+
+    @Subscribe
+    fun onServerConnected(event: ServerConnectedEvent) {
+        val owner = event.player.uniqueId
+        val username = event.player.username
+        executor.execute { restorePlayer(owner, username) }
     }
 
     @Subscribe

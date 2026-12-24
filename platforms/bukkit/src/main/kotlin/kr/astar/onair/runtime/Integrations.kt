@@ -25,7 +25,7 @@ internal class OnAirPlaceholder(
     override fun onRequest(player: OfflinePlayer?, params: String): String? {
         if (params.startsWith("check_connection_", true)) {
             val channelId = params.substring("check_connection_".length)
-            return ownership.owner(channelId)?.toString() ?: "false"
+            return runtime.owner(channelId)?.toString() ?: "false"
         }
 
         val playerId = player?.uniqueId ?: return null
@@ -67,15 +67,9 @@ internal class VelocityBridge(
         player.sendPluginMessage(plugin, channel, kr.astar.onair.velocity.StreamProtocol.encode(message))
     }
 
-    fun sync(player: org.bukkit.entity.Player, connections: List<StreamIdentity>) =
+    fun sync(player: org.bukkit.entity.Player) =
         send(player, kr.astar.onair.velocity.StreamProtocol.Message(
-            kr.astar.onair.velocity.StreamProtocol.Type.SYNC,
-            player.uniqueId.toString(),
-            connections = connections.map {
-                kr.astar.onair.velocity.StreamProtocol.Connection(
-                    it.platform.name, it.channelId, it.displayName
-                )
-            }
+            kr.astar.onair.velocity.StreamProtocol.Type.SYNC, player.uniqueId.toString()
         ))
 
     fun connect(player: org.bukkit.entity.Player, platform: StreamingPlatform, id: String, display: String,
