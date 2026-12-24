@@ -57,7 +57,6 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         plugin.saveResource("command.yml", false)
         messages.load()
         clientHud.register()
-        if (!proxyEnabled) {
         chzzk = createChzzkClient()
         adapters = AdapterRegistry(listOf(
             ChzzkAdapter(chzzk),
@@ -68,7 +67,6 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             WeflabAdapter(),
             CimeAdapter(settings) { plugin.logger.warning(it) }
         ))
-        }
         Bukkit.getPluginManager().registerEvents(PlayerLifecycleListener(), plugin)
         runCatching { SkriptBridge(plugin).register() }
             .onFailure { plugin.logger.warning("Skript 연동 초기화에 실패했습니다: ${it.message}") }
@@ -129,16 +127,10 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         require(channelId.isNotBlank()) { "채널 ID가 비어 있습니다." }
         require(settings.isPlatformEnabled(platform)) { "${platform.koreanName} 플랫폼이 비활성화되어 있습니다." }
 
-        if (proxyEnabled) {
-            val result = CompletableFuture<StreamIdentity>()
-            velocity.connect(player, platform, channelId, displayHint, result)
-            return result
-        }
-
         val playerId = player.uniqueId
         val playerName = player.name
         val key = playerId to platform
-        val owner = ownership.owner(platform, channelId)
+        val owner = if (proxyEnabled) null else ownership.owner(platform, channelId)
         require(owner == null || owner == playerId) { "이미 다른 플레이어가 등록한 채널입니다." }
         val version = connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
 
@@ -154,37 +146,44 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
                     val identity = session.identity
                     check(connectionVersions[key]?.get() == version) { "연결 요청이 취소되었습니다." }
                     val claimed = setOf(identity.channelId)
-                    val conflictingOwner = claimed.firstNotNullOfOrNull { id ->
+                    val conflictingOwner = if (proxyEnabled) null else claimed.firstNotNullOfOrNull { id ->
                         ownership.owner(platform, id)?.takeIf { it != playerId }
                     }
                     check(conflictingOwner == null) { "이미 다른 플레이어가 등록한 채널입니다." }
 
-                    val previousIdentity = players.channel(playerId, platform)
-                    val previousClaims = claimedChannels[key].orEmpty() + listOfNotNull(previousIdentity?.channelId) +
-                        (if (owner == playerId) setOf(channelId) else emptySet())
-                    players.putConnection(playerId, identity)
-                    try {
-                        claimed.forEach { ownership.claim(platform, it, playerId) }
-                    } catch (error: Throwable) {
-                        if (previousIdentity == null) players.removeConnection(playerId, platform)
-                        else players.putConnection(playerId, previousIdentity)
-                        claimed.filterNot { it in previousClaims }.forEach { id ->
-                            runCatching { ownership.release(platform, id, playerId) }
-                        }
-                        throw error
-                    }
-
                     val previous = sessions.put(key, session)
-                    claimedChannels[key] = claimed
                     previous?.let { runCatching { it.close() } }
-                    (previousClaims - claimed).forEach { id ->
-                        runCatching { ownership.release(platform, id, playerId) }
-                            .onFailure { plugin.logger.warning("이전 채널 소유권 해제에 실패했습니다: ${it.message}") }
+                    if (proxyEnabled) {
+                        proxyConnections[key] = identity
+                        velocity.registerConnection(onlinePlayer, identity)
+                    } else {
+                        val previousIdentity = players.channel(playerId, platform)
+                        val previousClaims = claimedChannels[key].orEmpty() + listOfNotNull(previousIdentity?.channelId) +
+                            (if (owner == playerId) setOf(channelId) else emptySet())
+                        players.putConnection(playerId, identity)
+                        try {
+                            claimed.forEach { ownership.claim(platform, it, playerId) }
+                        } catch (error: Throwable) {
+                            if (previousIdentity == null) players.removeConnection(playerId, platform)
+                            else players.putConnection(playerId, previousIdentity)
+                            claimed.filterNot { it in previousClaims }.forEach { id ->
+                                runCatching { ownership.release(platform, id, playerId) }
+                            }
+                            sessions.remove(key, session)
+                            throw error
+                        }
+                        claimedChannels[key] = claimed
+                        (previousClaims - claimed).forEach { id ->
+                            runCatching { ownership.release(platform, id, playerId) }
+                                .onFailure { plugin.logger.warning("이전 채널 소유권 해제에 실패했습니다: ${it.message}") }
+                        }
                     }
                     Bukkit.getPluginManager().callEvent(StreamConnectedEvent(onlinePlayer, identity))
                     messages.sendRaw(onlinePlayer, "<green>${settings.platformName(platform)} 연결되었습니다: ${identity.displayName}</green>")
                     identity
                 } catch (error: Throwable) {
+                    sessions.remove(key, session)
+                    if (proxyEnabled) proxyConnections.remove(key, session.identity)
                     runCatching { session.close() }
                     throw error
                 }
@@ -236,18 +235,22 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
     fun disconnect(playerId: UUID, platform: StreamingPlatform): Boolean {
         lastReceived.remove(playerId to platform)
-        if (proxyEnabled) return velocity.disconnect(playerId, platform)
         val key = playerId to platform
         connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
         val session = sessions.remove(key)
-        val identity = session?.identity ?: players.channel(playerId, platform) ?: return false
+        val identity = session?.identity ?: (if (proxyEnabled) proxyConnections[key] else players.channel(playerId, platform)) ?: return false
         runCatching { session?.close() }.onFailure { plugin.logger.warning("세션 종료 실패: ${it.message}") }
-        runCatching { players.removeConnection(playerId, platform) }
-            .onFailure { plugin.logger.warning("플레이어 연결 정보 삭제에 실패했습니다: ${it.message}") }
-        val releasedClaims = claimedChannels.remove(key).orEmpty() + identity.channelId
-        releasedClaims.forEach { id ->
-            runCatching { ownership.release(platform, id, playerId) }
-                .onFailure { plugin.logger.warning("채널 소유권 해제에 실패했습니다: ${it.message}") }
+        if (proxyEnabled) {
+            proxyConnections.remove(key)
+            Bukkit.getPlayer(playerId)?.let { velocity.disconnect(it, platform) }
+        } else {
+            runCatching { players.removeConnection(playerId, platform) }
+                .onFailure { plugin.logger.warning("플레이어 연결 정보 삭제에 실패했습니다: ${it.message}") }
+            val releasedClaims = claimedChannels.remove(key).orEmpty() + identity.channelId
+            releasedClaims.forEach { id ->
+                runCatching { ownership.release(platform, id, playerId) }
+                    .onFailure { plugin.logger.warning("채널 소유권 해제에 실패했습니다: ${it.message}") }
+            }
         }
         Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
         return true
@@ -278,6 +281,19 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         }
     }
 
+    internal fun proxyRegistrationFailed(playerId: UUID, platform: StreamingPlatform) {
+        val key = playerId to platform
+        connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
+        val identity = proxyConnections.remove(key) ?: return
+        sessions.remove(key)?.let { session ->
+            runCatching { session.close() }.onFailure { plugin.logger.warning("세션 종료 실패: ${it.message}") }
+        }
+        Bukkit.getPlayer(playerId)?.let { player ->
+            Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(player, identity))
+            messages.sendRaw(player, "<red>${settings.platformName(platform)} 연결 정보를 프록시에 저장하지 못했습니다.</red>")
+        }
+    }
+
     internal fun proxyDisconnected(playerId: UUID, platform: StreamingPlatform) {
         val identity = proxyConnections.remove(playerId to platform) ?: return
         Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
@@ -285,8 +301,26 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
 
     private fun detachProxyPlayer(playerId: UUID) {
         StreamingPlatform.entries.forEach { platform ->
-            val identity = proxyConnections.remove(playerId to platform) ?: return@forEach
+            val key = playerId to platform
+            val identity = proxyConnections.remove(key) ?: return@forEach
+            sessions.remove(key)?.let { session ->
+                runCatching { session.close() }.onFailure { plugin.logger.warning("세션 종료 실패: ${it.message}") }
+            }
             Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
+        }
+    }
+
+    private val restoringConnections = ConcurrentHashMap.newKeySet<Pair<UUID, StreamingPlatform>>()
+
+    internal fun restoreProxyConnection(player: Player, identity: StreamIdentity) {
+        val key = player.uniqueId to identity.platform
+        if (sessions.containsKey(key) || !restoringConnections.add(key)) return
+        connect(player, identity.platform, identity.channelId, identity.displayName).whenComplete { _, error ->
+            restoringConnections.remove(key)
+            if (error != null) {
+                plugin.logger.warning("프록시 연결 복구 실패 (${identity.platform}): ${error.cause?.message ?: error.message}")
+                dispatch(player.uniqueId) { proxySyncFailed(player.uniqueId, identity.platform) }
+            }
         }
     }
 

@@ -13,9 +13,7 @@ group = rootProject.group
 version = rootProject.version
 
 dependencies {
-    implementation(project(":onair-api"))
     implementation(project(":common"))
-    implementation(libs.chzzk4k.chat)
 
     compileOnly("com.velocitypowered:velocity-api:3.5.0-SNAPSHOT")
     kapt("com.velocitypowered:velocity-api:3.5.0-SNAPSHOT")
