@@ -40,6 +40,7 @@ class OnAir @Inject constructor(
     private val identifier = MinecraftChannelIdentifier.from(StreamProtocol.CHANNEL)
     private val executor = Executors.newSingleThreadExecutor()
     private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
+    private val identities = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, StreamIdentity>()
     private val owners = ConcurrentHashMap<Pair<StreamingPlatform, String>, UUID>()
     private val properties = Properties()
     private lateinit var adapters: AdapterRegistry
@@ -119,6 +120,7 @@ class OnAir @Inject constructor(
     @Subscribe
     fun onPluginMessage(event: PluginMessageEvent) {
         if (event.identifier != identifier) return
+        event.result = PluginMessageEvent.ForwardResult.handled()
         val source = event.source as? ServerConnection ?: return
         val packet = StreamProtocol.decode(event.data) ?: return
         val owner = packet.owner() ?: return
@@ -128,7 +130,29 @@ class OnAir @Inject constructor(
         executor.execute {
             when (packet.type) {
                 Type.SYNC -> {
-                    sessions.filterKeys { it.first == owner }.values.forEach { connected(owner, it.identity) }
+                    val player = server.getPlayer(owner).orElse(null)
+                    if (player != null) {
+                        identities.filterKeys { it.first == owner }.forEach { (key, identity) ->
+                            val active = sessions[key]
+                            if (active != null) {
+                                connected(owner, active.identity)
+                            } else {
+                                runCatching {
+                                    val restored = adapters.get(identity.platform).connect(
+                                        owner, player.username, identity.channelId, identity.displayName, this
+                                    )
+                                    sessions[key] = restored
+                                    owners[identity.platform to restored.identity.channelId] = owner
+                                    identities[key] = restored.identity
+                                    connected(owner, restored.identity)
+                                }.onFailure { error ->
+                                    logger.warn("플랫폼 세션 복구 실패 (${identity.platform})", error)
+                                    send(owner, Message(Type.FAILURE, owner.toString(), identity.platform.name,
+                                        content = error.message ?: "연결 복구에 실패했습니다."))
+                                }
+                            }
+                        }
+                    }
                     send(owner, Message(Type.SYNC, owner.toString()))
                 }
                 Type.CONNECT -> {
@@ -139,10 +163,6 @@ class OnAir @Inject constructor(
                         val claim = platform to id
                         check(owners[claim] == null || owners[claim] == owner) { "이미 다른 플레이어가 등록한 채널입니다." }
                         val old = sessions[key]
-                        if (old?.identity?.channelId == id) {
-                            connected(owner, old.identity)
-                            return@execute
-                        }
                         if (platform == StreamingPlatform.CHZZK) validateChzzk(id)
                         val session = adapters.get(platform).connect(owner, source.player.username, id, packet.displayName.orEmpty(), this)
                         val actual = platform to session.identity.channelId
@@ -151,6 +171,7 @@ class OnAir @Inject constructor(
                             error("이미 다른 플레이어가 등록한 채널입니다.")
                         }
                         sessions[key] = session
+                        identities[key] = session.identity
                         owners[actual] = owner
                         if (old != null) {
                             if (old.identity.channelId != session.identity.channelId) owners.remove(platform to old.identity.channelId, owner)
@@ -164,6 +185,7 @@ class OnAir @Inject constructor(
                 }
                 Type.DISCONNECT -> if (platform != null) {
                     closeSession(owner, platform)
+                    identities.remove(owner to platform)
                     send(owner, Message(Type.DISCONNECTED, owner.toString(), platform.name))
                 }
                 else -> Unit
