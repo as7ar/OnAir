@@ -42,7 +42,6 @@ class OnAir @Inject constructor(
     private val identifier = MinecraftChannelIdentifier.from(StreamProtocol.CHANNEL)
     private val executor = Executors.newSingleThreadExecutor()
     private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
-    private val identities = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, StreamIdentity>()
     private val owners = ConcurrentHashMap<Pair<StreamingPlatform, String>, UUID>()
     private val properties = Properties()
     private lateinit var adapters: AdapterRegistry
@@ -135,34 +134,42 @@ class OnAir @Inject constructor(
                 Type.SYNC -> {
                     val player = server.getPlayer(owner).orElse(null)
                     if (player != null) {
-                        identities.filterKeys { it.first == owner }.toList().forEach { (key, identity) ->
+                        val desired = packet.connections.orEmpty().mapNotNull { connection ->
+                            val target = StreamingPlatform.parse(connection.platform) ?: return@mapNotNull null
+                            target to StreamIdentity(target, connection.channelId, connection.displayName)
+                        }.toMap()
+
+                        sessions.keys.filter { key ->
+                            key.first == owner && desired[key.second]?.channelId != sessions[key]?.identity?.channelId
+                        }.forEach { (_, target) -> closeSession(owner, target) }
+
+                        desired.forEach { (target, identity) ->
+                            val key = owner to target
                             val active = sessions[key]
                             if (active != null) {
-                                if (!send(owner, Message(Type.CONNECTED, owner.toString(), active.identity.platform.name,
-                                        active.identity.channelId, active.identity.displayName))) {
-                                    logger.warn("플레이어에게 연결 상태를 전달하지 못했습니다: $owner")
-                                }
+                                connected(owner, active.identity)
                             } else {
                                 runCatching {
-                                    val restored = adapters.get(identity.platform).connect(
+                                    if (target == StreamingPlatform.CHZZK) validateChzzk(identity.channelId)
+                                    val restored = adapters.get(target).connect(
                                         owner, player.username, identity.channelId, identity.displayName, this
                                     )
-                                    sessions[key] = restored
-                                    owners[identity.platform to restored.identity.channelId] = owner
-                                    identities[key] = restored.identity
-                                    if (!send(owner, Message(Type.CONNECTED, owner.toString(), restored.identity.platform.name,
-                                            restored.identity.channelId, restored.identity.displayName))) {
-                                        logger.warn("복구된 연결 상태를 플레이어에게 전달하지 못했습니다: $owner")
+                                    val claim = target to restored.identity.channelId
+                                    check(owners[claim] == null || owners[claim] == owner) {
+                                        "이미 다른 플레이어가 등록한 채널입니다."
                                     }
+                                    sessions[key] = restored
+                                    owners[claim] = owner
+                                    connected(owner, restored.identity)
                                 }.onFailure { error ->
-                                    logger.warn("플랫폼 세션 복구 실패 (${identity.platform})", error)
-                                    send(owner, Message(Type.FAILURE, owner.toString(), identity.platform.name,
+                                    logger.warn("플랫폼 세션 복구 실패 ($target)", error)
+                                    send(owner, Message(Type.FAILURE, owner.toString(), target.name,
                                         content = error.message ?: "연결 복구에 실패했습니다."))
                                 }
                             }
                         }
                     }
-                    send(owner, Message(Type.SYNC, owner.toString()))
+                    send(owner, Message(Type.SYNCED, owner.toString()))
                 }
                 Type.CONNECT -> {
                     if (platform == null) return@execute
@@ -180,7 +187,6 @@ class OnAir @Inject constructor(
                             error("이미 다른 플레이어가 등록한 채널입니다.")
                         }
                         sessions[key] = session
-                        identities[key] = session.identity
                         owners[actual] = owner
                         if (old != null) {
                             if (old.identity.channelId != session.identity.channelId) owners.remove(platform to old.identity.channelId, owner)
@@ -194,7 +200,6 @@ class OnAir @Inject constructor(
                 }
                 Type.DISCONNECT -> if (platform != null) {
                     closeSession(owner, platform)
-                    identities.remove(owner to platform)
                     send(owner, Message(Type.DISCONNECTED, owner.toString(), platform.name))
                 }
                 else -> Unit

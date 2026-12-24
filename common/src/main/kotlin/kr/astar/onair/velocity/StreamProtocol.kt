@@ -6,12 +6,18 @@ import java.util.UUID
 
 object StreamProtocol {
     const val CHANNEL = "onair:main"
-    private const val VERSION = 1
+    private const val VERSION = 2
     private val gson = Gson()
 
     enum class Type {
-        CONNECT, DISCONNECT, SYNC, CONNECTED, DISCONNECTED, CHAT, DONATION, SUBSCRIPTION, FAILURE
+        CONNECT, DISCONNECT, SYNC, SYNCED, CONNECTED, DISCONNECTED, CHAT, DONATION, SUBSCRIPTION, FAILURE
     }
+
+    data class Connection(
+        val platform: String,
+        val channelId: String,
+        val displayName: String
+    )
 
     data class Message(
         val type: Type,
@@ -25,6 +31,7 @@ object StreamProtocol {
         val month: Int? = null,
         val tier: Int? = null,
         val tierName: String? = null,
+        val connections: List<Connection>? = null,
         val version: Int = VERSION
     ) {
         fun owner(): UUID? = runCatching { UUID.fromString(ownerId) }.getOrNull()
@@ -46,7 +53,14 @@ object StreamProtocol {
                         message.nickname?.length?.let { it <= 128 } != false &&
                         message.content?.length?.let { it <= 8192 } != false &&
                         when (message.type) {
-                            Type.SYNC -> true
+                            Type.SYNC -> message.connections?.let { connections ->
+                                connections.size <= 16 && connections.all { connection ->
+                                    connection.platform.isNotBlank() && connection.platform.length <= 32 &&
+                                        connection.channelId.isNotBlank() && connection.channelId.length <= 256 &&
+                                        connection.displayName.length <= 128
+                                }
+                            } == true
+                            Type.SYNCED -> true
                             Type.CONNECT, Type.DISCONNECT, Type.CONNECTED, Type.DISCONNECTED,
                             Type.CHAT, Type.DONATION, Type.SUBSCRIPTION, Type.FAILURE ->
                                 !message.platform.isNullOrBlank()

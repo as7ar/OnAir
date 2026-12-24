@@ -67,8 +67,16 @@ internal class VelocityBridge(
         player.sendPluginMessage(plugin, channel, kr.astar.onair.velocity.StreamProtocol.encode(message))
     }
 
-    fun sync(player: org.bukkit.entity.Player) =
-        send(player, kr.astar.onair.velocity.StreamProtocol.Message(kr.astar.onair.velocity.StreamProtocol.Type.SYNC, player.uniqueId.toString()))
+    fun sync(player: org.bukkit.entity.Player, connections: List<StreamIdentity>) =
+        send(player, kr.astar.onair.velocity.StreamProtocol.Message(
+            kr.astar.onair.velocity.StreamProtocol.Type.SYNC,
+            player.uniqueId.toString(),
+            connections = connections.map {
+                kr.astar.onair.velocity.StreamProtocol.Connection(
+                    it.platform.name, it.channelId, it.displayName
+                )
+            }
+        ))
 
     fun connect(player: org.bukkit.entity.Player, platform: StreamingPlatform, id: String, display: String,
                 result: java.util.concurrent.CompletableFuture<StreamIdentity>) {
@@ -108,7 +116,7 @@ internal class VelocityBridge(
         val platform = packet.platform?.let(StreamingPlatform::parse)
         val key = platform?.let { owner to it }
         when (packet.type) {
-            kr.astar.onair.velocity.StreamProtocol.Type.SYNC -> runtime.proxySyncComplete(owner)
+            kr.astar.onair.velocity.StreamProtocol.Type.SYNCED -> Unit
             kr.astar.onair.velocity.StreamProtocol.Type.CONNECTED -> {
                 if (platform == null || key == null || packet.channelId == null) return
                 val identity = StreamIdentity(platform, packet.channelId, packet.displayName.orEmpty())

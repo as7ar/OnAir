@@ -43,7 +43,6 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private lateinit var velocity: VelocityBridge
     internal val proxyEnabled get() = plugin.config.getBoolean("velocity.enabled", false)
     private val lastReceived = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, java.time.Instant>()
-    private val proxySynced = ConcurrentHashMap<UUID, MutableSet<StreamingPlatform>>()
     private var placeholder: AutoCloseable? = null
     @Volatile
     private var stopped = false
@@ -276,17 +275,12 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         if (previous != null && previous.channelId != identity.channelId) {
             ownership.release(previous.platform, previous.channelId, playerId)
         }
-        proxySynced.computeIfAbsent(playerId) { ConcurrentHashMap.newKeySet() }.add(identity.platform)
+        if (previous == identity) return
         Bukkit.getPluginManager().callEvent(StreamConnectedEvent(player, identity))
         messages.sendRaw(player, "<green>${settings.platformName(identity.platform)} 연결되었습니다: ${identity.displayName}</green>")
     }
 
-    internal fun proxySyncStarted(playerId: UUID) {
-        proxySynced[playerId] = ConcurrentHashMap.newKeySet()
-    }
-
     internal fun proxySyncFailed(playerId: UUID, platform: StreamingPlatform) {
-        proxySynced[playerId]?.add(platform)
         Bukkit.getPlayer(playerId)?.let { player ->
             messages.sendRaw(player, "<red>${settings.platformName(platform)} 연결 복구에 실패했습니다. 다시 등록해주세요.</red>")
         }
@@ -297,19 +291,6 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         players.removeConnection(playerId, platform)
         ownership.release(platform, identity.channelId, playerId)
         Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
-        proxySynced[playerId]?.remove(platform)
-    }
-
-    internal fun proxySyncComplete(playerId: UUID) {
-        val player = Bukkit.getPlayer(playerId) ?: return
-        val synced = proxySynced.remove(playerId).orEmpty()
-        players.connections(playerId).filterNot { it.platform in synced }.forEach { identity ->
-            runCatching { connect(player, identity.platform, identity.channelId, identity.displayName) }
-                .onSuccess { future -> future.whenComplete { _, error ->
-                    if (error != null) reportConnectionFailure(playerId, error)
-                } }
-                .onFailure { reportConnectionFailure(playerId, it) }
-        }
     }
 
     fun disconnectAll(playerId: UUID) = StreamingPlatform.entries.forEach { disconnect(playerId, it) }
@@ -440,8 +421,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
                 if (stopped || !event.player.isOnline) return@Runnable
                 if (proxyEnabled) {
-                    proxySyncStarted(event.player.uniqueId)
-                    velocity.sync(event.player)
+                    velocity.sync(event.player, players.connections(event.player.uniqueId))
                     return@Runnable
                 }
                 players.connections(event.player.uniqueId).forEach { identity ->
@@ -457,7 +437,6 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         @EventHandler
         fun onQuit(event: PlayerQuitEvent) {
             if (!proxyEnabled) suspendPlayer(event.player.uniqueId)
-            proxySynced.remove(event.player.uniqueId)
             StreamingPlatform.entries.forEach { lastReceived.remove(event.player.uniqueId to it) }
         }
     }
