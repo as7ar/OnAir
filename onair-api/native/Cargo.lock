@@ -135,10 +135,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "chzzk-rs"
+version = "0.1.2"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
+dependencies = [
+ "chrono",
+ "futures-util",
+ "getrandom 0.4.4",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "streaming-core-rs",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "cime-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15f4b10aea20f68ea7e8a1c6c101250b55405552fd3ba879797f31e5eec7fc94"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -1086,6 +1101,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
@@ -1200,8 +1216,7 @@ dependencies = [
 [[package]]
 name = "soop-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6c39109e7e1fe6fb6725bba03185483a812340f9ae9a3e594ff8a2ed2bc6cf7"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -1218,8 +1233,7 @@ checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 [[package]]
 name = "streaming-core-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9a64d72e861895c65e998078a3467fd3a02d9d17f0600fb7e9894fb82dc64d9"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
  "futures-util",
  "reqwest",
@@ -1232,9 +1246,9 @@ dependencies = [
 [[package]]
 name = "streaming-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a38f6bbdefc5f754797c6d836287e6046e5fd007a4bff3e4b0c9f24bcc576229"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
+ "chzzk-rs",
  "cime-rs",
  "soop-rs",
  "streaming-core-rs",
@@ -1384,8 +1398,7 @@ dependencies = [
 [[package]]
 name = "toonation-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68abcd16c181cd15f7b3894b2e432d9ae319874930f8b8a8d83e07a94db00bc9"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
  "regex",
  "reqwest",
@@ -1482,8 +1495,7 @@ dependencies = [
 [[package]]
 name = "twitch-live-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd47166d03bd1687813166eebc83b8b0cb8e33bf1a854d118abde6e274489760"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -1656,8 +1668,7 @@ dependencies = [
 [[package]]
 name = "weflab-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db7a7a454251280146ce666bba468adbcee057c0e0b526f7e94c6c7429362718"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
  "reqwest",
  "serde_json",
@@ -1849,8 +1860,7 @@ dependencies = [
 [[package]]
 name = "youtube-live-rs"
 version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7614df010f94fa89c29a84ac541d0ef3e066bdf364d49620ee3c9dd96ea0f656"
+source = "git+https://github.com/mrjimin/streaming-rs#401cc1ed10617f09313303d6dd2d37a5cf0aea63"
 dependencies = [
  "chrono",
  "reqwest",
