@@ -10,7 +10,7 @@ object StreamProtocol {
     private val gson = Gson()
 
     enum class Type {
-        CONNECT, DISCONNECT, SYNC, SYNCED, CONNECTED, DISCONNECTED, CHAT, DONATION, SUBSCRIPTION, FAILURE
+        CONNECT, DISCONNECT, CONNECTED, DISCONNECTED, CHAT, DONATION, SUBSCRIPTION, FAILURE
     }
 
     data class Message(
@@ -46,8 +46,6 @@ object StreamProtocol {
                         message.nickname?.length?.let { it <= 128 } != false &&
                         message.content?.length?.let { it <= 8192 } != false &&
                         when (message.type) {
-                            Type.SYNC, Type.SYNCED -> true
-                            Type.SYNCED -> true
                             Type.CONNECT, Type.DISCONNECT, Type.CONNECTED, Type.DISCONNECTED,
                             Type.CHAT, Type.DONATION, Type.SUBSCRIPTION, Type.FAILURE ->
                                 !message.platform.isNullOrBlank()

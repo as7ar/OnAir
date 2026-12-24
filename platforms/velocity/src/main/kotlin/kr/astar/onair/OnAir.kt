@@ -168,14 +168,9 @@ class OnAir @Inject constructor(
         val owner = packet.owner() ?: return
         if (source.player.uniqueId != owner) return
         val platform = packet.platform?.let(StreamingPlatform::parse)
-        if (packet.type !in setOf(Type.CONNECT, Type.DISCONNECT, Type.SYNC)) return
+        if (packet.type !in setOf(Type.CONNECT, Type.DISCONNECT)) return
         executor.execute {
             when (packet.type) {
-                Type.SYNC -> {
-                    val player = server.getPlayer(owner).orElse(null)
-                    if (player != null) restorePlayer(owner, player.username)
-                    send(owner, Message(Type.SYNCED, owner.toString()))
-                }
                 Type.CONNECT -> {
                     if (platform == null) return@execute
                     val key = owner to platform
@@ -191,7 +186,12 @@ class OnAir @Inject constructor(
                             session.close()
                             error("이미 다른 플레이어가 등록한 채널입니다.")
                         }
-                        persistConnection(owner, session.identity)
+                        try {
+                            persistConnection(owner, session.identity)
+                        } catch (error: Throwable) {
+                            runCatching { session.close() }
+                            throw error
+                        }
                         val previousIdentity = identities.put(key, session.identity)
                         sessions[key] = session
                         if (previousIdentity != null && previousIdentity.channelId != session.identity.channelId) {

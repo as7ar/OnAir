@@ -6,20 +6,13 @@ import java.util.UUID
 
 class StreamProtocolTest {
     @Test
-    fun syncRequestDoesNotCarryConnectionData() {
+    fun connectionStatePacketRoundTrips() {
         val message = StreamProtocol.Message(
-            type = StreamProtocol.Type.SYNC,
-            ownerId = UUID.fromString("00000000-0000-0000-0000-000000000001").toString()
-        )
-
-        assertEquals(message, StreamProtocol.decode(StreamProtocol.encode(message)))
-    }
-
-    @Test
-    fun syncAcknowledgementRoundTrips() {
-        val message = StreamProtocol.Message(
-            type = StreamProtocol.Type.SYNCED,
-            ownerId = UUID.fromString("00000000-0000-0000-0000-000000000001").toString()
+            type = StreamProtocol.Type.CONNECTED,
+            ownerId = UUID.fromString("00000000-0000-0000-0000-000000000001").toString(),
+            platform = "CHZZK",
+            channelId = "channel-id",
+            displayName = "streamer"
         )
 
         assertEquals(message, StreamProtocol.decode(StreamProtocol.encode(message)))
