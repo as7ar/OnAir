@@ -168,9 +168,10 @@ class OnAir @Inject constructor(
         val owner = packet.owner() ?: return
         if (source.player.uniqueId != owner) return
         val platform = packet.platform?.let(StreamingPlatform::parse)
-        if (packet.type !in setOf(Type.CONNECT, Type.DISCONNECT)) return
+        if (packet.type !in setOf(Type.READY, Type.CONNECT, Type.DISCONNECT)) return
         executor.execute {
             when (packet.type) {
+                Type.READY -> restorePlayer(owner, source.player.username)
                 Type.CONNECT -> {
                     if (platform == null) return@execute
                     val key = owner to platform

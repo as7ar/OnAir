@@ -6,6 +6,16 @@ import java.util.UUID
 
 class StreamProtocolTest {
     @Test
+    fun backendReadyPacketRoundTrips() {
+        val message = StreamProtocol.Message(
+            type = StreamProtocol.Type.READY,
+            ownerId = UUID.fromString("00000000-0000-0000-0000-000000000001").toString()
+        )
+
+        assertEquals(message, StreamProtocol.decode(StreamProtocol.encode(message)))
+    }
+
+    @Test
     fun connectionStatePacketRoundTrips() {
         val message = StreamProtocol.Message(
             type = StreamProtocol.Type.CONNECTED,

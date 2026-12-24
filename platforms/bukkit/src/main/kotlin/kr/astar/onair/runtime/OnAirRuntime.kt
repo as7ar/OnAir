@@ -422,7 +422,10 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         fun onJoin(event: PlayerJoinEvent) {
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
                 if (stopped || !event.player.isOnline) return@Runnable
-                if (proxyEnabled) return@Runnable
+                if (proxyEnabled) {
+                    velocity.ready(event.player)
+                    return@Runnable
+                }
                 players.connections(event.player.uniqueId).forEach { identity ->
                     runCatching { connect(event.player, identity.platform, identity.channelId, identity.displayName) }
                         .onFailure { plugin.logger.warning("재연결 요청 실패 (${identity.platform}): ${it.message}") }
