@@ -46,6 +46,25 @@ object OnAirClientCommon {
             runCatching {
                 DataInputStream(ByteArrayInputStream(payload.data)).use { input ->
                     when (input.readUnsignedByte()) {
+                        5 -> {
+                            val chat = input.readBoolean()
+                            val donations = input.readBoolean()
+                            val serverAudience = input.readBoolean()
+                            val position = input.readInt().coerceIn(0, 2)
+                            val count = input.readInt().coerceIn(0, 7)
+                            val connections = List(count) { "${input.readUTF()}: ${input.readUTF()}" }
+                            Minecraft.getInstance().execute {
+                                Minecraft.getInstance().setScreen(
+                                    OnAirSettingsScreen.user(chat, donations, serverAudience, position, connections)
+                                )
+                            }
+                        }
+                        6 -> {
+                            val titleEnabled = input.readBoolean()
+                            Minecraft.getInstance().execute {
+                                Minecraft.getInstance().setScreen(OnAirSettingsScreen.admin(titleEnabled))
+                            }
+                        }
                         2 -> {
                             enabled = input.readBoolean()
                             maxLines = input.readInt().coerceIn(1, 20)
@@ -75,6 +94,13 @@ object OnAirClientCommon {
                 entries.removeFirst()
             }
         }
+    }
+
+    fun sendUiAction(action: Int, value: Int) {
+        ClientPlayNetworking.send(HudPayload(packet(7) {
+            writeByte(action)
+            writeInt(value)
+        }))
     }
 
     fun render(graphics: GuiGraphicsExtractor) {

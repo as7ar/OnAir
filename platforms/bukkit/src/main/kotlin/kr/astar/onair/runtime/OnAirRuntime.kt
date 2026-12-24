@@ -248,6 +248,8 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     fun connections(playerId: UUID) = players.connections(playerId)
     fun preferences(playerId: UUID) = players.preferences(playerId)
     fun updatePreference(playerId: UUID, path: String, value: Any?) = players.update(playerId, path, value)
+    fun openUserSettings(player: Player) = clientHud.openUserSettings(player)
+    fun openAdminSettings(player: Player) = clientHud.openAdminSettings(player)
     fun updateHudPosition(player: Player, position: String) = clientHud.updatePosition(player, position)
     fun identity(playerId: UUID, platform: StreamingPlatform) = players.channel(playerId, platform)
     fun owner(channelId: String) = ownership.owner(channelId)
