@@ -43,14 +43,18 @@ internal data class PlayerPreferences(
     val hudPosition: String = "LEFT"
 )
 
-internal class PlayerRepository(private val folder: File) {
+internal class PlayerRepository(
+    private val folder: File,
+    private val defaultChatEnabled: Boolean,
+    private val defaultDonationEnabled: Boolean
+) {
     private fun store(id: UUID) = YamlStore(File(folder, "${id}.yml"))
 
     fun preferences(id: UUID): PlayerPreferences {
         val config = store(id).read()
         return PlayerPreferences(
-            config.getBoolean("preferences.chat", config.getBoolean("user.alert.chat", true)),
-            config.getBoolean("preferences.donations", config.getBoolean("user.alert.donate", true)),
+            config.getBoolean("preferences.chat", config.getBoolean("user.alert.chat", defaultChatEnabled)),
+            config.getBoolean("preferences.donations", config.getBoolean("user.alert.donate", defaultDonationEnabled)),
             runCatching {
                 val value = config.getString("preferences.audience") ?: config.getString("user.alert.target", "STREAMER")
                 if (value.equals("EVERYONE", true)) NotificationAudience.SERVER else NotificationAudience.valueOf(value!!.uppercase())

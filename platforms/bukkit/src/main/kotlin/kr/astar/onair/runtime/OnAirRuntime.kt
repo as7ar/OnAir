@@ -24,7 +24,11 @@ import java.util.concurrent.atomic.AtomicLong
 internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private val settings = RuntimeSettings(plugin)
     private val messages = MessageCatalog(plugin)
-    private val players = PlayerRepository(plugin.dataFolder.resolve("userdata"))
+    private val players = PlayerRepository(
+        plugin.dataFolder.resolve("userdata"),
+        plugin.config.getBoolean("스트리머.채팅", true),
+        plugin.config.getBoolean("스트리머.후원-알림", true)
+    )
     private val clientHud = ClientHudManager(plugin, players)
     private val ownership = ChannelOwnershipRepository(plugin.dataFolder.resolve("connection"))
     private val sessions = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, ActiveSession>()
