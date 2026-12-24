@@ -19,7 +19,6 @@ dependencies {
     implementation(libs.chzzk4k.chat)
     implementation(libs.adventure.minimessage)
     implementation(libs.adventure.legacy)
-    implementation("com.github.Chubbyduck1.Canvas:canvas-paper:0.2.1")
 }
 
 tasks.processResources {
@@ -34,12 +33,10 @@ tasks.processResources {
 tasks.shadowJar {
     archiveFileName.set("OnAir-${version}.jar")
     mergeServiceFiles()
-    relocate("me.chubbyduck.canvas", "kr.astar.onair.libs.canvas")
     dependencies {
         include(project(":onair-api"))
         include(project(":common"))
         include(dependency("io.github.fassionfruit:core:.*"))
-        include(dependency("com.github.Chubbyduck1.Canvas:.*"))
         exclude(dependency("net.kyori:.*"))
         exclude(dependency("com.google.code.gson:.*"))
         exclude(dependency("org.jetbrains:annotations"))
