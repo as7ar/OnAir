@@ -119,7 +119,7 @@ internal class VelocityBridge(
             kr.astar.onair.velocity.StreamProtocol.Type.SYNCED -> Unit
             kr.astar.onair.velocity.StreamProtocol.Type.CONNECTED -> {
                 if (platform == null || key == null || packet.channelId == null) return
-                val identity = StreamIdentity(platform, packet.channelId, packet.displayName.orEmpty())
+                val identity = StreamIdentity(platform, packet.channelId ?: return, packet.displayName.orEmpty())
                 runCatching { runtime.proxyConnected(owner, identity) }.fold(
                     { pending.remove(key)?.complete(identity) },
                     { pending.remove(key)?.completeExceptionally(it) }
@@ -139,7 +139,7 @@ internal class VelocityBridge(
             kr.astar.onair.velocity.StreamProtocol.Type.CHAT -> if (platform != null)
                 runtime.chat(owner, platform, packet.nickname, packet.content)
             kr.astar.onair.velocity.StreamProtocol.Type.DONATION -> if (platform != null && packet.amount != null)
-                runtime.donation(owner, platform, packet.nickname, packet.content, packet.amount)
+                runtime.donation(owner, platform, packet.nickname, packet.content, packet.amount ?: return)
             kr.astar.onair.velocity.StreamProtocol.Type.SUBSCRIPTION -> if (platform != null)
                 runtime.subscription(owner, platform, packet.nickname, packet.month ?: 0, packet.tier ?: 0, packet.tierName, packet.content)
             else -> Unit
