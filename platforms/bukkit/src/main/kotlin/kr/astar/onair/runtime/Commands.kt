@@ -78,13 +78,12 @@ private class UserCommand(
         when (args.firstOrNull()) {
             "등록" -> {
                 val platform = args.getOrNull(1)?.let(StreamingPlatform::parse)
-                val id = args.lastOrNull()
-                val display = args.drop(2).dropLast(1).joinToString(" ")
-                if (platform == null || id.isNullOrBlank() || display.isBlank()) {
+                val id = args.getOrNull(2)
+                if (args.size != 3 || platform == null || id.isNullOrBlank()) {
                     help(sender, "command.oa.help")
                     return true
                 }
-                runCatching { runtime.connect(player, platform, id, display) }
+                runCatching { runtime.connect(player, platform, id) }
                     .onFailure { runtime.reportConnectionFailure(player.uniqueId, it) }
                     .onSuccess { future -> future.whenComplete { _, error ->
                         if (error != null) runtime.reportConnectionFailure(player.uniqueId, error)
