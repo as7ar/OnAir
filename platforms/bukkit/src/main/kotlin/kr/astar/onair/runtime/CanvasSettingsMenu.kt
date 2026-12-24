@@ -167,9 +167,9 @@ private class AdminSettingsScreen(
 ) : Node() {
     override fun getNode(scope: Scope): Node {
         val playerId = scope.viewer().get(Identity.UUID).orElse(null)
-            ?: return Text.of("플레이어 정보를 불러올 수 없습니다.")
+            ?: return Text.of(messages.text("ui.error.player"))
         val player = Bukkit.getPlayer(playerId)
-            ?: return Text.of("플레이어가 접속 중이 아닙니다.")
+            ?: return Text.of(messages.text("ui.error.offline"))
 
         val titleEnabled: State<Boolean> = scope.useState(
             plugin.config.getBoolean("후원.타이틀표시", true)
