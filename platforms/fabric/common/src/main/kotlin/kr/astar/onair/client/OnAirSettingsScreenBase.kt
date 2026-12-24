@@ -19,12 +19,14 @@ abstract class OnAirSettingsScreenBase protected constructor(
     private val settingsCardHeight = 190
     private val panelHeight: Int
         get() = if (admin) 358 else 314 + if (connections.isEmpty()) 0 else 44 + connections.size * 18
-    private val panelX: Int get() = (width - panelWidth) / 2
-    private val panelY: Int get() = (height - panelHeight) / 2
+    private val uiScale: Float
+        get() = minOf(1f, (width - 24f) / panelWidth, (height - 24f) / panelHeight).coerceAtLeast(0.1f)
+    private val panelX: Int get() = ((width - panelWidth * uiScale) / 2f).toInt()
+    private val panelY: Int get() = ((height - panelHeight * uiScale) / 2f).toInt()
 
     override fun init() {
-        val x = panelX
-        val y = panelY
+        val x = 0
+        val y = 0
 
         if (admin) {
             val cardY = y + 68
@@ -75,40 +77,51 @@ abstract class OnAirSettingsScreenBase protected constructor(
 
     private fun addHitbox(x: Int, y: Int, width: Int, height: Int, action: () -> Unit) {
         val button = Button.builder(Component.empty()) { action() }
-            .bounds(x, y, width, height)
+            .bounds(
+                panelX + (x * uiScale).toInt(),
+                panelY + (y * uiScale).toInt(),
+                (width * uiScale).toInt().coerceAtLeast(1),
+                (height * uiScale).toInt().coerceAtLeast(1)
+            )
             .build()
         button.alpha = 0f
         addRenderableWidget(button)
     }
 
     protected fun renderCanvas(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        val x = panelX
-        val y = panelY
-        val bottom = y + panelHeight
+        val mouseLocalX = (mouseX - panelX) / uiScale
+        val mouseLocalY = (mouseY - panelY) / uiScale
+        val x = 0
+        val y = 0
+        val bottom = panelHeight
 
-        graphics.fill(0, 0, width, height, 0x33060B14)
-        graphics.fill(x - 2, y - 2, x + panelWidth + 2, bottom + 2, 0xFF080D17.toInt())
-        graphics.fill(x - 1, y - 1, x + panelWidth + 1, bottom + 1, 0xFF52627A.toInt())
-        graphics.fill(x, y, x + panelWidth, bottom, 0xFF111B2A.toInt())
+        graphics.fill(0, 0, width, height, 0x33060606)
+        graphics.pose().pushMatrix()
+        graphics.pose().translate(panelX.toFloat(), panelY.toFloat())
+        graphics.pose().scale(uiScale, uiScale)
+        graphics.fill(x - 2, y - 2, x + panelWidth + 2, bottom + 2, 0xFF111112.toInt())
+        graphics.fill(x - 1, y - 1, x + panelWidth + 1, bottom + 1, 0xFF1E1E1F.toInt())
+        graphics.fill(x, y, x + panelWidth, bottom, 0xFF313233.toInt())
 
-        graphics.fill(x, y, x + panelWidth, y + 54, 0xFF1B2B40.toInt())
-        graphics.fill(x, y + 53, x + panelWidth, y + 55, 0xFF45BDEB.toInt())
+        graphics.fill(x, y, x + panelWidth, y + 54, 0xFF3C3D3E.toInt())
+        graphics.fill(x, y + 53, x + panelWidth, y + 55, 0xFF3B8327.toInt())
         graphics.fill(x + 16, y + 15, x + 19, y + 38, 0xFF45BDEB.toInt())
         text(graphics, "OnAir", x + 29, y + 13, 0xFFFFFFFF.toInt())
-        text(graphics, if (admin) "ADMINISTRATION" else "CLIENT SETTINGS", x + 29, y + 29, 0xFF9FB3CA.toInt())
-        text(graphics, "✕", x + panelWidth - 24, y + 20, 0xFFB8C8D8.toInt())
+        text(graphics, if (admin) "ADMINISTRATION" else "CLIENT SETTINGS", x + 29, y + 29, 0xFFB1B2B5.toInt())
+        text(graphics, "✕", x + panelWidth - 24, y + 20, 0xFFFCFCFC.toInt())
 
-        if (admin) renderAdmin(graphics, x, y, mouseX, mouseY)
-        else renderUser(graphics, x, y, mouseX, mouseY)
+        if (admin) renderAdmin(graphics, x, y, mouseLocalX.toInt(), mouseLocalY.toInt())
+        else renderUser(graphics, x, y, mouseLocalX.toInt(), mouseLocalY.toInt())
 
-        drawButton(graphics, x + 14, bottom - 46, panelWidth - 28, 32, "닫기", mouseX, mouseY, true)
+        drawButton(graphics, x + 14, bottom - 46, panelWidth - 28, 32, "닫기", mouseLocalX.toInt(), mouseLocalY.toInt(), true)
+        graphics.pose().popMatrix()
     }
 
     private fun renderUser(graphics: GuiGraphicsExtractor, x: Int, y: Int, mouseX: Int, mouseY: Int) {
         val cardY = y + 68
         drawCard(graphics, x + 12, cardY, panelWidth - 24, settingsCardHeight)
-        text(graphics, "알림 설정", x + 26, cardY + 10, 0xFFECF4FC.toInt())
-        text(graphics, "HUD 표시와 알림 동작을 관리해.", x + 26, cardY + 22, 0xFF8FA4BC.toInt())
+        text(graphics, "알림 설정", x + 26, cardY + 10, 0xFFFCFCFC.toInt())
+        text(graphics, "HUD 표시와 알림 동작을 관리해.", x + 26, cardY + 22, 0xFFB1B2B5.toInt())
 
         val labels = listOf(
             "채팅 알림" to "새 채팅 메시지를 HUD에 표시",
@@ -120,9 +133,9 @@ abstract class OnAirSettingsScreenBase protected constructor(
             val rowY = cardY + 34 + index * 36
             val hovered = inside(mouseX, mouseY, x + 14, rowY, panelWidth - 28, 34)
             graphics.fill(x + 16, rowY, x + panelWidth - 16, rowY + 34,
-                if (hovered) 0xFF263A51.toInt() else 0xFF1B293B.toInt())
-            text(graphics, label, x + 25, rowY + 5, 0xFFE7F0FA.toInt())
-            text(graphics, description, x + 25, rowY + 18, 0xFF91A5BC.toInt())
+                if (hovered) 0xFF48494A.toInt() else 0xFF313233.toInt())
+            text(graphics, label, x + 25, rowY + 5, 0xFFFCFCFC.toInt())
+            text(graphics, description, x + 25, rowY + 18, 0xFFB1B2B5.toInt())
             when (index) {
                 0 -> drawToggle(graphics, x + panelWidth - 65, rowY + 9, chatEnabled)
                 1 -> drawToggle(graphics, x + panelWidth - 65, rowY + 9, donationsEnabled)
@@ -138,8 +151,8 @@ abstract class OnAirSettingsScreenBase protected constructor(
             text(graphics, "연결된 플랫폼", x + 26, connectionY + 10, 0xFFECF4FC.toInt())
             connections.forEachIndexed { index, connection ->
                 val rowY = connectionY + 29 + index * 18
-                graphics.fill(x + 26, rowY + 3, x + 32, rowY + 9, 0xFF4CCB9A.toInt())
-                text(graphics, connection, x + 40, rowY, 0xFFB7C7D9.toInt())
+                graphics.fill(x + 26, rowY + 3, x + 32, rowY + 9, 0xFF629B51.toInt())
+                text(graphics, connection, x + 40, rowY, 0xFFB1B2B5.toInt())
             }
         }
     }
@@ -161,36 +174,36 @@ abstract class OnAirSettingsScreenBase protected constructor(
     }
 
     private fun drawCard(graphics: GuiGraphicsExtractor, x: Int, y: Int, width: Int, height: Int) {
-        graphics.fill(x, y, x + width, y + height, 0xFF0C1421.toInt())
-        graphics.fill(x, y, x + width, y + 1, 0xFF35465D.toInt())
+        graphics.fill(x, y, x + width, y + height, 0xFF242526.toInt())
+        graphics.fill(x, y, x + width, y + 1, 0xFF1E1E1F.toInt())
         graphics.fill(x, y + height - 1, x + width, y + height, 0xFF35465D.toInt())
         graphics.fill(x, y, x + 1, y + height, 0xFF35465D.toInt())
         graphics.fill(x + width - 1, y, x + width, y + height, 0xFF35465D.toInt())
     }
 
     private fun drawToggle(graphics: GuiGraphicsExtractor, x: Int, y: Int, enabled: Boolean) {
-        val track = if (enabled) 0xFF32A9D7.toInt() else 0xFF45546A.toInt()
+        val track = if (enabled) 0xFF3B8327.toInt() else 0xFF3A3B3C.toInt()
         graphics.fill(x, y, x + 34, y + 16, track)
-        graphics.fill(if (enabled) x + 19 else x + 3, y + 3, if (enabled) x + 31 else x + 15, y + 13, 0xFFF2F7FC.toInt())
+        graphics.fill(if (enabled) x + 19 else x + 3, y + 3, if (enabled) x + 31 else x + 15, y + 13, 0xFFFCFCFC.toInt())
     }
 
     private fun drawValue(graphics: GuiGraphicsExtractor, x: Int, y: Int, value: String) {
         val valueWidth = font.width(value) + 16
-        graphics.fill(x, y, x + valueWidth, y + 20, 0xFF263B52.toInt())
-        text(graphics, value, x + 8, y + 6, 0xFFBDEBFF.toInt())
+        graphics.fill(x, y, x + valueWidth, y + 20, 0xFF1D4C13.toInt())
+        text(graphics, value, x + 8, y + 6, 0xFFFCFCFC.toInt())
     }
 
     private fun drawButton(graphics: GuiGraphicsExtractor, x: Int, y: Int, width: Int, height: Int,
                            label: String, mouseX: Int, mouseY: Int, primary: Boolean) {
         val hovered = inside(mouseX, mouseY, x, y, width, height)
         val color = when {
-            primary && hovered -> 0xFF3BBCEB.toInt()
-            primary -> 0xFF238DBB.toInt()
-            hovered -> 0xFF2B4058.toInt()
-            else -> 0xFF1C2B3E.toInt()
+            primary && hovered -> 0xFF629B51.toInt()
+            primary -> 0xFF3B8327.toInt()
+            hovered -> 0xFF48494A.toInt()
+            else -> 0xFF313233.toInt()
         }
         graphics.fill(x, y, x + width, y + height, color)
-        graphics.fill(x, y, x + width, y + 1, 0xFF607A94.toInt())
+        graphics.fill(x, y, x + width, y + 1, 0xFF6D6E70.toInt())
         graphics.centeredText(font, Component.literal(label), x + width / 2, y + (height - font.lineHeight) / 2, 0xFFFFFFFF.toInt())
     }
 
