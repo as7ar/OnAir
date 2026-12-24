@@ -22,7 +22,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 
 internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
-    private val settings = RuntimeSettings(plugin)
+    internal val settings = RuntimeSettings(plugin)
     private val messages = MessageCatalog(plugin)
     private val players = PlayerRepository(
         plugin.dataFolder.resolve("userdata"),

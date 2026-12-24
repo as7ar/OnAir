@@ -4,7 +4,16 @@ import kr.astar.onair.runtime.OnAirRuntime
 import org.bukkit.plugin.java.JavaPlugin
 
 class OnAir : JavaPlugin() {
-    private lateinit var runtime: OnAirRuntime
+    companion object {
+        lateinit var plugin: JavaPlugin
+            private set
+    }
+
+    internal lateinit var runtime: OnAirRuntime
+
+    override fun onLoad() {
+        plugin = this
+    }
 
     override fun onEnable() {
         kr.astar.api.core.NativeRuntime.start()

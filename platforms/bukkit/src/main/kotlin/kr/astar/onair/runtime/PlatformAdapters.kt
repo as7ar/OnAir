@@ -34,6 +34,7 @@ import kr.astar.api.utubeLiv.data.Chatting
 import kr.astar.api.utubeLiv.data.SuperChat
 import kr.astar.api.utubeLiv.listener.YouTubeEventListener
 import kr.astar.api.weflabLiv.WeflabBuilder
+import kr.astar.onair.OnAir
 import kr.astar.api.weflabLiv.data.alert.Donation as WeflabDonation
 import kr.astar.api.weflabLiv.listener.WeflabListener as WeflabEventListener
 import java.util.UUID
@@ -134,7 +135,7 @@ internal class ToonationAdapter(
     override val platform = StreamingPlatform.TOONATION
 
     override fun connect(playerId: UUID, playerName: String, channelId: String, displayHint: String, sink: StreamEventSink): ActiveSession {
-        val display = "투네이션"
+        val display = RuntimeSettings(OnAir.plugin).platformName(platform)
         val listener = object : ToonationEventListener {
             override fun onDonation(donation: ToonationDonation) {
                 val owner = resolveOwner(donation.alertBox) ?: return
