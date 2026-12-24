@@ -10,8 +10,6 @@ import com.velocitypowered.api.plugin.annotation.DataDirectory
 import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
-import kr.astar.onair.runtime.StreamIdentity
-import kr.astar.onair.runtime.StreamingPlatform
 import kr.astar.onair.velocity.StreamProtocol
 import kr.astar.onair.velocity.StreamProtocol.Message
 import kr.astar.onair.velocity.StreamProtocol.Type
@@ -36,8 +34,17 @@ class OnAir @Inject constructor(
     @DataDirectory private val directory: Path
 ) {
     private val identifier = MinecraftChannelIdentifier.from(StreamProtocol.CHANNEL)
-    private val identities = ConcurrentHashMap<Pair<UUID, StreamingPlatform>, StreamIdentity>()
-    private val owners = ConcurrentHashMap<Pair<StreamingPlatform, String>, UUID>()
+    private enum class Platform {
+        CHZZK, YOUTUBE, TOONATION, SOOP, TWITCH, WEFLAB, CIME;
+        companion object {
+            fun parse(value: String): Platform? = entries.firstOrNull { it.name.equals(value, true) }
+        }
+    }
+
+    private data class Identity(val platform: Platform, val channelId: String, val displayName: String)
+
+    private val identities = ConcurrentHashMap<Pair<UUID, Platform>, Identity>()
+    private val owners = ConcurrentHashMap<Pair<Platform, String>, UUID>()
     private val properties = Properties()
     private lateinit var settingsFile: Path
 
@@ -51,7 +58,7 @@ class OnAir @Inject constructor(
         server.channelRegistrar.register(identifier)
     }
 
-    private fun connectionKey(owner: UUID, platform: StreamingPlatform, field: String) =
+    private fun connectionKey(owner: UUID, platform: Platform, field: String) =
         "connection.$owner.${platform.name}.$field"
 
     private fun persist() {
@@ -60,7 +67,7 @@ class OnAir @Inject constructor(
         }
     }
 
-    private fun saveConnection(owner: UUID, identity: StreamIdentity) {
+    private fun saveConnection(owner: UUID, identity: Identity) {
         synchronized(properties) {
             properties.setProperty(connectionKey(owner, identity.platform, "id"), identity.channelId)
             properties.setProperty(connectionKey(owner, identity.platform, "display"), identity.displayName)
@@ -68,7 +75,7 @@ class OnAir @Inject constructor(
         }
     }
 
-    private fun removeConnection(owner: UUID, platform: StreamingPlatform) {
+    private fun removeConnection(owner: UUID, platform: Platform) {
         synchronized(properties) {
             properties.remove(connectionKey(owner, platform, "id"))
             properties.remove(connectionKey(owner, platform, "display"))
@@ -81,10 +88,10 @@ class OnAir @Inject constructor(
             val parts = key.removePrefix("connection.").removeSuffix(".id").split(".")
             if (parts.size != 2) return@forEach
             val owner = runCatching { UUID.fromString(parts[0]) }.getOrNull() ?: return@forEach
-            val platform = StreamingPlatform.parse(parts[1]) ?: return@forEach
+            val platform = Platform.parse(parts[1]) ?: return@forEach
             val channelId = properties.getProperty(key)?.takeIf(String::isNotBlank) ?: return@forEach
             val displayName = properties.getProperty(connectionKey(owner, platform, "display")).orEmpty()
-            val identity = StreamIdentity(platform, channelId, displayName)
+            val identity = Identity(platform, channelId, displayName)
             identities[owner to platform] = identity
             owners[platform to channelId] = owner
         }
@@ -112,9 +119,9 @@ class OnAir @Inject constructor(
         when (packet.type) {
             Type.READY -> restorePlayer(owner)
             Type.CONNECT -> {
-                val platform = packet.platform?.let(StreamingPlatform::parse) ?: return
+                val platform = packet.platform?.let(Platform::parse) ?: return
                 val channelId = packet.channelId?.takeIf(String::isNotBlank) ?: return
-                val identity = StreamIdentity(platform, channelId, packet.displayName.orEmpty())
+                val identity = Identity(platform, channelId, packet.displayName.orEmpty())
                 val previous = identities[owner to platform]
                 val currentOwner = owners[platform to channelId]
                 if (currentOwner != null && currentOwner != owner) {
@@ -134,7 +141,7 @@ class OnAir @Inject constructor(
                 }
             }
             Type.DISCONNECT -> {
-                val platform = packet.platform?.let(StreamingPlatform::parse) ?: return
+                val platform = packet.platform?.let(Platform::parse) ?: return
                 val identity = identities.remove(owner to platform)
                 try {
                     removeConnection(owner, platform)

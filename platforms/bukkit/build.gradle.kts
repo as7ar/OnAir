@@ -9,6 +9,7 @@ version = rootProject.version
 dependencies {
     implementation(project(":onair-api"))
     implementation(project(":common"))
+    implementation(project(":proxy-protocol"))
     compileOnly(libs.gson)
 
     compileOnly(libs.paper.api)

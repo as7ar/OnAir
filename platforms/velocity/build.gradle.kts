@@ -13,7 +13,7 @@ group = rootProject.group
 version = rootProject.version
 
 dependencies {
-    implementation(project(":common"))
+    implementation(project(":proxy-protocol"))
 
     compileOnly("com.velocitypowered:velocity-api:3.5.0-SNAPSHOT")
     kapt("com.velocitypowered:velocity-api:3.5.0-SNAPSHOT")

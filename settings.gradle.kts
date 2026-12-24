@@ -11,6 +11,7 @@ rootProject.name = "onair"
 include(
     ":onair-api",
     ":common",
+    ":proxy-protocol",
     ":platforms:bukkit",
     ":platforms:velocity",
     ":fabric",
