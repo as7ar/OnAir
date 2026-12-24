@@ -81,6 +81,12 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
         }
     }
 
+    fun text(key: String, vararg arguments: Any): String {
+        if (!::defaultBundle.isInitialized) return key
+        val pattern = runCatching { defaultBundle.getString(key) }.getOrElse { return key }
+        return MessageFormat(pattern, locale).format(arguments)
+    }
+
     fun component(key: String, values: Map<String, String> = emptyMap()): Component {
         if (!::store.isInitialized || !store.contains(key)) return Component.text(key)
 

@@ -53,7 +53,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         clientHud.register()
         if (supportsCanvasUi()) {
             canvasUiEnabled = runCatching {
-                CanvasSettingsMenu.start(plugin, this)
+                CanvasSettingsMenu.start(plugin, this, messages)
                 true
             }.onFailure { plugin.logger.warning("Canvas 설정 GUI 초기화 실패: ${it.message}") }
                 .getOrDefault(false)

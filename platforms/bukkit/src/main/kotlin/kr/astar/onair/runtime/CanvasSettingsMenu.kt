@@ -23,10 +23,12 @@ internal object CanvasSettingsMenu {
     private var canvasRuntime: CanvasRuntime? = null
     private lateinit var runtime: OnAirRuntime
     private lateinit var plugin: JavaPlugin
+    private lateinit var messages: MessageCatalog
 
-    fun start(plugin: JavaPlugin, runtime: OnAirRuntime) {
+    fun start(plugin: JavaPlugin, runtime: OnAirRuntime, messages: MessageCatalog) {
         this.plugin = plugin
         this.runtime = runtime
+        this.messages = messages
         canvasRuntime = CanvasRuntime.bootstrap(plugin)
             .register(UserSettingsScreen::class.java, AdminSettingsScreen::class.java)
             .start()
@@ -39,8 +41,8 @@ internal object CanvasSettingsMenu {
 
     fun openUser(player: Player): Boolean {
         if (canvasRuntime == null) return false
-        Canvas(UserSettingsScreen(runtime))
-            .title(Component.text("OnAir 설정"))
+        Canvas(UserSettingsScreen(runtime, messages))
+            .title(Component.text(messages.text("ui.user.title")))
             .size(360, 300)
             .open(player)
         return true
@@ -48,8 +50,8 @@ internal object CanvasSettingsMenu {
 
     fun openAdmin(player: Player): Boolean {
         if (canvasRuntime == null) return false
-        Canvas(AdminSettingsScreen(plugin))
-            .title(Component.text("OnAir 관리자 설정"))
+        Canvas(AdminSettingsScreen(plugin, messages))
+            .title(Component.text(messages.text("ui.admin.title")))
             .size(360, 240)
             .open(player)
         return true
@@ -57,65 +59,71 @@ internal object CanvasSettingsMenu {
 }
 
 private class UserSettingsScreen(
-    private val runtime: OnAirRuntime
+    private val runtime: OnAirRuntime,
+    private val messages: MessageCatalog
 ) : Node() {
     override fun getNode(scope: Scope): Node {
         val playerId = scope.viewer().get(Identity.UUID).orElse(null)
-            ?: return Text.of("플레이어 정보를 불러올 수 없습니다.")
+            ?: return Text.of(messages.text("ui.error.player"))
 
         val player = Bukkit.getPlayer(playerId)
-            ?: return Text.of("플레이어가 접속 중이 아닙니다.")
+            ?: return Text.of(messages.text("ui.error.offline"))
 
         val preferences = runtime.preferences(playerId)
         val chat = scope.useState(preferences.chatEnabled)
         val donations = scope.useState(preferences.donationEnabled)
+        val ownerAudience = messages.text("ui.audience.owner")
+        val serverAudience = messages.text("ui.audience.server")
         val audience = scope.useState(
-            if (preferences.audience == NotificationAudience.SERVER) "전체" else "스트리머만"
+            if (preferences.audience == NotificationAudience.SERVER) serverAudience else ownerAudience
         )
+        val leftPosition = messages.text("ui.position.left")
+        val centerPosition = messages.text("ui.position.center")
+        val rightPosition = messages.text("ui.position.right")
         val hudPosition = scope.useState(
             when (preferences.hudPosition) {
-                "CENTER" -> "중앙"
-                "RIGHT" -> "오른쪽"
-                else -> "왼쪽"
+                "CENTER" -> centerPosition
+                "RIGHT" -> rightPosition
+                else -> leftPosition
             }
         )
 
         val connections = runtime.connections(playerId)
         val connectionText = connections
             .joinToString("\n") { "${it.platform.koreanName}: ${it.displayName.ifBlank { it.channelId }}" }
-            .ifBlank { "연결된 플랫폼이 없습니다." }
+            .ifBlank { messages.text("ui.connection.empty") }
 
         val connectionPanel = Panel.builder()
-            .title("플랫폼 연결")
+            .title(messages.text("ui.connection.title"))
             .add(Text.of(connectionText))
             .build()
 
         val notificationPanel = Panel.builder()
-            .title("알림 설정")
+            .title(messages.text("ui.notification.title"))
             .add(SettingRow.builder()
-                .label("채팅 알림")
+                .label(messages.text("ui.notification.chat"))
                 .control(Toggle.of(chat.get()) { enabled ->
                     chat.set(enabled)
                     runtime.updatePreference(playerId, "preferences.chat", enabled)
                 })
                 .build())
             .add(SettingRow.builder()
-                .label("후원 알림")
+                .label(messages.text("ui.notification.donation"))
                 .control(Toggle.of(donations.get()) { enabled ->
                     donations.set(enabled)
                     runtime.updatePreference(playerId, "preferences.donations", enabled)
                 })
                 .build())
             .add(SettingRow.builder()
-                .label("알림 대상")
+                .label(messages.text("ui.notification.audience"))
                 .control(Segmented.builder<String>()
-                    .options("스트리머만", "전체")
+                    .options(ownerAudience, serverAudience)
                     .value(audience.get()) { value ->
                         audience.set(value)
                         runtime.updatePreference(
                             playerId,
                             "preferences.audience",
-                            if (value == "전체") NotificationAudience.SERVER.name else NotificationAudience.OWNER.name
+                            if (value == serverAudience) NotificationAudience.SERVER.name else NotificationAudience.OWNER.name
                         )
                     }
                     .build())
@@ -123,18 +131,18 @@ private class UserSettingsScreen(
             .build()
 
         val hudPanel = Panel.builder()
-            .title("클라이언트 HUD")
+            .title(messages.text("ui.hud.title"))
             .add(SettingRow.builder()
-                .label("HUD 위치")
+                .label(messages.text("ui.hud.position"))
                 .control(Segmented.builder<String>()
-                    .options("왼쪽", "중앙", "오른쪽")
+                    .options(leftPosition, centerPosition, rightPosition)
                     .value(hudPosition.get()) { value ->
                         hudPosition.set(value)
                         runtime.updateHudPosition(
                             player,
                             when (value) {
-                                "중앙" -> "CENTER"
-                                "오른쪽" -> "RIGHT"
+                                centerPosition -> "CENTER"
+                                rightPosition -> "RIGHT"
                                 else -> "LEFT"
                             }
                         )
@@ -154,7 +162,8 @@ private class UserSettingsScreen(
 }
 
 private class AdminSettingsScreen(
-    private val plugin: JavaPlugin
+    private val plugin: JavaPlugin,
+    private val messages: MessageCatalog
 ) : Node() {
     override fun getNode(scope: Scope): Node {
         val playerId = scope.viewer().get(Identity.UUID).orElse(null)
@@ -167,9 +176,9 @@ private class AdminSettingsScreen(
         )
 
         val donationPanel = Panel.builder()
-            .title("후원 설정")
+            .title(messages.text("ui.admin.donation.title"))
             .add(SettingRow.builder()
-                .label("후원 타이틀 표시")
+                .label(messages.text("ui.admin.donation.title-toggle"))
                 .control(Toggle.of(titleEnabled.get()) { enabled ->
                     titleEnabled.set(enabled)
                     plugin.config.set("후원.타이틀표시", enabled)
@@ -179,17 +188,17 @@ private class AdminSettingsScreen(
             .build()
 
         val testPanel = Panel.builder()
-            .title("후원 테스트")
+            .title(messages.text("ui.admin.test.title"))
             .add(Button.builder()
-                .label("1,000원 테스트")
+                .label(messages.text("ui.admin.test.button", "1,000원"))
                 .onClick { Bukkit.dispatchCommand(player, "oad 후원테스트 1000") }
                 .build())
             .add(Button.builder()
-                .label("5,000원 테스트")
+                .label(messages.text("ui.admin.test.button", "5,000원"))
                 .onClick { Bukkit.dispatchCommand(player, "oad 후원테스트 5000") }
                 .build())
             .add(Button.builder()
-                .label("10,000원 테스트")
+                .label(messages.text("ui.admin.test.button", "10,000원"))
                 .onClick { Bukkit.dispatchCommand(player, "oad 후원테스트 10000") }
                 .build())
             .build()
