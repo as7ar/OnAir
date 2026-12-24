@@ -39,3 +39,16 @@ rootProject.eclipse.synchronizationTasks(generateTemplates)
 tasks.build {
     dependsOn(tasks.shadowJar)
 }
+
+tasks.shadowJar {
+    archiveFileName.set("OnAir-velocity-${version}.jar")
+    mergeServiceFiles()
+    dependencies {
+        include(project(":common"))
+        include(dependency("org.jetbrains.kotlin:.*"))
+        exclude(dependency("net.kyori:.*"))
+        exclude(dependency("com.google.code.gson:.*"))
+        exclude(dependency("org.jetbrains:annotations"))
+        exclude(dependency("org.jspecify:jspecify"))
+    }
+}
