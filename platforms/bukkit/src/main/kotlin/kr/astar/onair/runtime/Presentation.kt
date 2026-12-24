@@ -135,6 +135,7 @@ internal class MessageCatalog(private val plugin: JavaPlugin) {
 
 internal class RuntimeSettings(private val plugin: JavaPlugin) {
     val debug get() = plugin.config.getBoolean("debug", false)
+    val velocityEnabled by lazy { plugin.config.getBoolean("velocity.활성화", false) }
     private val configuredPlatforms by lazy {
         plugin.config.getStringList("platforms").mapNotNull(StreamingPlatform::parse).toSet()
     }

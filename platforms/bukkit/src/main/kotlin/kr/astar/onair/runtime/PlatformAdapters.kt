@@ -213,7 +213,7 @@ internal class WeflabAdapter : PlatformAdapter {
         }
         val client = WeflabBuilder(channelId).addListener(listener).build()
         val display = displayHint.ifBlank { client.streamerData.id }
-        return ActiveSession(StreamIdentity(platform, client.idx, display)) { client.close() }
+        return ActiveSession(StreamIdentity(platform, channelId, display)) { client.close() }
     }
 }
 

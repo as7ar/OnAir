@@ -1,6 +1,7 @@
 package kr.astar.onair.runtime
 
 import kr.astar.onair.runtime.skript.SkriptBridge
+import kr.astar.onair.velocity.VeloChannel
 
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.Component
@@ -78,7 +79,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             }.onFailure { plugin.logger.warning("PlaceholderAPI 연동 초기화에 실패했습니다: ${it.message}") }
                 .getOrNull()
         }
-        velocity = VelocityBridge(plugin, this).also(VelocityBridge::register)
+        if (settings.velocityEnabled) velocity = VelocityBridge(plugin, this).also(VelocityBridge::register)
         plugin.logger.info("OnAir runtime started.")
         printBanner()
     }
@@ -128,7 +129,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         val playerName = player.name
         val key = playerId to platform
         val owner = ownership.owner(platform, channelId)
-        require(owner == null || owner == playerId) { "이미 다른 플레이어가 등록한 채널입니다." }
+        require(!isTaken(platform, channelId, playerId)) { "이미 다른 플레이어가 등록한 채널입니다." }
         val version = connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
 
         return CompletableFuture.supplyAsync({
@@ -140,13 +141,11 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
                     check(!stopped) { "OnAir가 종료 중입니다." }
                     val onlinePlayer = Bukkit.getPlayer(playerId)
                         ?: error("플레이어가 접속 중이 아닙니다.")
-                    val identity = session.identity
+                    val identity = if (displayHint.isBlank()) session.identity
+                        else session.identity.copy(displayName = displayHint)
                     check(connectionVersions[key]?.get() == version) { "연결 요청이 취소되었습니다." }
                     val claimed = setOf(identity.channelId)
-                    val conflictingOwner = claimed.firstNotNullOfOrNull { id ->
-                        ownership.owner(platform, id)?.takeIf { it != playerId }
-                    }
-                    check(conflictingOwner == null) { "이미 다른 플레이어가 등록한 채널입니다." }
+                    check(claimed.none { isTaken(platform, it, playerId) }) { "이미 다른 플레이어가 등록한 채널입니다." }
 
                     val previousIdentity = players.channel(playerId, platform)
                     val previousClaims = claimedChannels[key].orEmpty() + listOfNotNull(previousIdentity?.channelId) +
@@ -170,6 +169,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
                         runCatching { ownership.release(platform, id, playerId) }
                             .onFailure { plugin.logger.warning("이전 채널 소유권 해제에 실패했습니다: ${it.message}") }
                     }
+                    publish(playerId, listOf(VeloChannel.SAVE, platform.name, identity.channelId, identity.displayName))
                     Bukkit.getPluginManager().callEvent(StreamConnectedEvent(onlinePlayer, identity))
                     messages.sendRaw(onlinePlayer, "<green>${settings.platformName(platform)} 연결되었습니다: ${identity.displayName}</green>")
                     identity
@@ -223,7 +223,49 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         }
     }
 
-    fun disconnect(playerId: UUID, platform: StreamingPlatform): Boolean {
+    private fun isTaken(platform: StreamingPlatform, channelId: String, playerId: UUID): Boolean {
+        val owner = ownership.owner(platform, channelId) ?: return false
+        if (owner == playerId) return false
+        return !settings.velocityEnabled || Bukkit.getPlayer(owner) != null
+    }
+
+    private fun publish(playerId: UUID, fields: List<String>) {
+        if (!::velocity.isInitialized) return
+        val player = Bukkit.getPlayer(playerId) ?: return
+        velocity.send(player, fields)
+    }
+
+    fun rename(playerId: UUID, identity: StreamIdentity) {
+        players.putConnection(playerId, identity)
+        publish(playerId, listOf(VeloChannel.SAVE, identity.platform.name, identity.channelId, identity.displayName))
+    }
+
+    fun sync(player: Player, known: Boolean, identities: List<StreamIdentity>) {
+        val playerId = player.uniqueId
+        if (known) {
+            players.connections(playerId)
+                .filter { local -> identities.none { it.platform == local.platform && it.channelId == local.channelId } }
+                .forEach { disconnect(playerId, it.platform, false) }
+            identities.forEach {
+                players.putConnection(playerId, it)
+                ownership.claim(it.platform, it.channelId, playerId)
+            }
+        }
+        (if (known) identities else players.connections(playerId)).forEach { identity ->
+            runCatching { connect(player, identity.platform, identity.channelId, identity.displayName) }
+                .onFailure { plugin.logger.warning("재연결 요청 실패 (${identity.platform}): ${it.message}") }
+                .onSuccess { future -> future.whenComplete { _, error ->
+                    if (error != null) plugin.logger.warning("재연결 실패 (${identity.platform}): ${error.cause?.message ?: error.message}")
+                } }
+        }
+    }
+
+    fun reject(player: Player, platform: StreamingPlatform) {
+        disconnect(player.uniqueId, platform, false)
+        messages.sendRaw(player, "<red>이미 다른 플레이어가 등록한 채널입니다.</red>")
+    }
+
+    fun disconnect(playerId: UUID, platform: StreamingPlatform, publishRemoval: Boolean = true): Boolean {
         val key = playerId to platform
         connectionVersions.computeIfAbsent(key) { AtomicLong() }.incrementAndGet()
         val session = sessions.remove(key)
@@ -236,6 +278,7 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
             runCatching { ownership.release(platform, id, playerId) }
                 .onFailure { plugin.logger.warning("채널 소유권 해제에 실패했습니다: ${it.message}") }
         }
+        if (publishRemoval) publish(playerId, listOf(VeloChannel.REMOVE, platform.name))
         Bukkit.getPlayer(playerId)?.let { Bukkit.getPluginManager().callEvent(StreamDisconnectedEvent(it, identity)) }
         return true
     }
@@ -368,15 +411,10 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
     private inner class PlayerLifecycleListener : Listener {
         @EventHandler
         fun onJoin(event: PlayerJoinEvent) {
+            if (settings.velocityEnabled) return
             Bukkit.getScheduler().runTaskLater(plugin, Runnable {
                 if (stopped || !event.player.isOnline) return@Runnable
-                players.connections(event.player.uniqueId).forEach { identity ->
-                    runCatching { connect(event.player, identity.platform, identity.channelId, identity.displayName) }
-                        .onFailure { plugin.logger.warning("재연결 요청 실패 (${identity.platform}): ${it.message}") }
-                        .onSuccess { future -> future.whenComplete { _, error ->
-                            if (error != null) plugin.logger.warning("재연결 실패 (${identity.platform}): ${error.cause?.message ?: error.message}")
-                        } }
-                }
+                sync(event.player, false, emptyList())
             }, 1L)
         }
 

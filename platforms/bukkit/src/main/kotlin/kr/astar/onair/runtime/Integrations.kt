@@ -1,12 +1,10 @@
 package kr.astar.onair.runtime
 
 import me.clip.placeholderapi.expansion.PlaceholderExpansion
-import org.bukkit.Bukkit
 import org.bukkit.OfflinePlayer
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.plugin.messaging.PluginMessageListener
-import java.nio.charset.StandardCharsets
-import java.util.UUID
+import kr.astar.onair.velocity.VeloChannel
 
 internal class OnAirPlaceholder(
     private val plugin: JavaPlugin,
@@ -45,43 +43,37 @@ internal class VelocityBridge(
     private val plugin: JavaPlugin,
     private val runtime: OnAirRuntime
 ) : PluginMessageListener {
-    companion object { private const val CHANNEL = "onair:main" }
-
     fun register() {
-        plugin.server.messenger.registerIncomingPluginChannel(plugin, CHANNEL, this)
-        plugin.server.messenger.registerOutgoingPluginChannel(plugin, CHANNEL)
+        plugin.server.messenger.registerIncomingPluginChannel(plugin, VeloChannel.CHANNEL, this)
+        plugin.server.messenger.registerOutgoingPluginChannel(plugin, VeloChannel.CHANNEL)
     }
 
     fun close() {
-        runCatching { plugin.server.messenger.unregisterIncomingPluginChannel(plugin, CHANNEL, this) }
-        runCatching { plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, CHANNEL) }
+        runCatching { plugin.server.messenger.unregisterIncomingPluginChannel(plugin, VeloChannel.CHANNEL, this) }
+        runCatching { plugin.server.messenger.unregisterOutgoingPluginChannel(plugin, VeloChannel.CHANNEL) }
     }
 
-    override fun onPluginMessageReceived(channel: String, carrier: org.bukkit.entity.Player, message: ByteArray) {
-        if (channel != CHANNEL) return
-        val parts = String(message, StandardCharsets.UTF_8).split(";")
-        if (parts.isEmpty()) return
+    fun send(player: org.bukkit.entity.Player, fields: List<String>) =
+        player.sendPluginMessage(plugin, VeloChannel.CHANNEL, VeloChannel.encode(fields))
+
+    override fun onPluginMessageReceived(channel: String, player: org.bukkit.entity.Player, message: ByteArray) {
+        if (channel != VeloChannel.CHANNEL) return
+        val fields = VeloChannel.decode(message) ?: return
         runCatching {
-            when (parts[0]) {
-                "connection" -> {
-                    if (parts.size < 5) return
-                    val playerId = UUID.fromString(parts[1])
-                    val display = parts[2]
-                    val platform = StreamingPlatform.valueOf(parts[3])
-                    val id = parts[4]
-                    Bukkit.getPlayer(playerId)?.let { player ->
-                        runtime.connect(player, platform, id, display).whenComplete { _, error ->
-                            if (error != null) plugin.logger.warning("Velocity 채널 연결에 실패했습니다: ${error.cause?.message ?: error.message}")
-                        }
+            when (fields[0]) {
+                VeloChannel.SYNC -> {
+                    val identities = fields.drop(2).chunked(3).mapNotNull { entry ->
+                        if (entry.size != 3) return@mapNotNull null
+                        val platform = StreamingPlatform.parse(entry[0]) ?: return@mapNotNull null
+                        StreamIdentity(platform, entry[1], entry[2])
                     }
+                    runtime.sync(player, fields[1].toBoolean(), identities)
                 }
-                "disconnection" -> {
-                    if (parts.size < 3) return
-                    val playerId = UUID.fromString(parts[1])
-                    val platform = StreamingPlatform.valueOf(parts[2])
-                    runtime.disconnect(playerId, platform)
+                VeloChannel.REJECT -> {
+                    val platform = StreamingPlatform.parse(fields[1]) ?: return
+                    runtime.reject(player, platform)
                 }
             }
-        }.onFailure { plugin.logger.warning("잘못된 Velocity 메시지를 무시했습니다: ${it.message}") }
+        }.onFailure { plugin.logger.warning("Velocity 메시지 처리에 실패했습니다: ${it.message}") }
     }
 }
