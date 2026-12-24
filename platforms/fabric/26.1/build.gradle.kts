@@ -11,7 +11,7 @@ dependencies {
 
 kotlin {
     sourceSets.main {
-        kotlin.srcDir("../client/src/main/kotlin")
+        kotlin.srcDir("../common/src/main/kotlin")
     }
 }
 

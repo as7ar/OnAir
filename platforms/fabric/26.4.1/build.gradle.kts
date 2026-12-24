@@ -9,6 +9,12 @@ dependencies {
     implementation("net.fabricmc:fabric-language-kotlin:1.14.4+kotlin.2.5.0")
 }
 
+kotlin {
+    sourceSets.main {
+        kotlin.srcDir("../common/src/main/kotlin")
+    }
+}
+
 base {
     archivesName.set("OnAir-Fabric-26.4.1")
 }
