@@ -1,6 +1,7 @@
 package kr.astar.api.toonLiv;
 
 import com.google.gson.JsonObject;
+import kr.astar.api.core.NativeException;
 import kr.astar.api.core.NativeRuntime;
 import kr.astar.api.core.NativeSession;
 import kr.astar.api.toonLiv.data.Donation;
