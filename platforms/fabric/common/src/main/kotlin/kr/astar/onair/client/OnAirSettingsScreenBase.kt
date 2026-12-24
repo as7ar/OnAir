@@ -20,7 +20,7 @@ abstract class OnAirSettingsScreenBase protected constructor(
     private val panelHeight: Int
         get() = if (admin) 358 else 314 + if (connections.isEmpty()) 0 else 44 + connections.size * 18
     private val uiScale: Float
-        get() = minOf(1f, (width - 24f) / panelWidth, (height - 24f) / panelHeight).coerceAtLeast(0.1f)
+        get() = minOf(1.35f, (width - 32f) / panelWidth, (height - 32f) / panelHeight).coerceAtLeast(0.1f)
     private val panelX: Int get() = ((width - panelWidth * uiScale) / 2f).toInt()
     private val panelY: Int get() = ((height - panelHeight * uiScale) / 2f).toInt()
 
