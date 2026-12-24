@@ -90,12 +90,12 @@ internal class VelocityBridge(
             kr.astar.onair.velocity.StreamProtocol.Type.RESTORE -> {
                 if (platform == null || packet.channelId.isNullOrBlank()) return
                 runtime.restoreProxyConnection(
-                    carrier, StreamIdentity(platform, packet.channelId, packet.displayName.orEmpty())
+                    carrier, StreamIdentity(platform, packet.channelId ?: return, packet.displayName.orEmpty())
                 )
             }
             kr.astar.onair.velocity.StreamProtocol.Type.CONNECTED -> {
                 if (platform == null || packet.channelId == null) return
-                runtime.proxyConnected(owner, StreamIdentity(platform, packet.channelId, packet.displayName.orEmpty()))
+                runtime.proxyConnected(owner, StreamIdentity(platform, packet.channelId ?: return, packet.displayName.orEmpty()))
             }
             kr.astar.onair.velocity.StreamProtocol.Type.DISCONNECTED -> {
                 if (platform != null) runtime.proxyDisconnected(owner, platform)

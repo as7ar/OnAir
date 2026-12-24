@@ -9,7 +9,6 @@ version = rootProject.version
 dependencies {
     implementation(project(":onair-api"))
     implementation(project(":common"))
-    implementation(project(":proxy-protocol"))
     compileOnly(libs.gson)
 
     compileOnly(libs.paper.api)
@@ -37,7 +36,6 @@ tasks.shadowJar {
     dependencies {
         include(project(":onair-api"))
         include(project(":common"))
-        include(project(":proxy-protocol"))
         include(dependency("io.github.fassionfruit:core:.*"))
         exclude(dependency("net.kyori:.*"))
         exclude(dependency("com.google.code.gson:.*"))
