@@ -29,5 +29,3 @@ jobs:
         run: ./gradlew :platforms:bukkit:compileKotlin
       - name: Build Bukkit platform
         run: ./gradlew :platforms:bukkit:build
-      - name: Build Fabric client mod
-        run: ./gradlew :client:build
