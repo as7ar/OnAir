@@ -168,6 +168,6 @@ class OnAir @Inject constructor(
 
     @Subscribe
     fun onServerConnected(event: ServerConnectedEvent) {
-        restorePlayer(event.player.uniqueId, event.server)
+        restorePlayer(event.player.uniqueId)
     }
 }
