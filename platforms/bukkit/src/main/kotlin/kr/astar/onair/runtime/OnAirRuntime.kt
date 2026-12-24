@@ -61,7 +61,11 @@ internal class OnAirRuntime(private val plugin: JavaPlugin) : StreamEventSink {
         adapters = AdapterRegistry(listOf(
             ChzzkAdapter(chzzk),
             YoutubeAdapter(settings.youtubeKey),
-            ToonationAdapter(settings.debug) { channelId -> ownership.owner(StreamingPlatform.TOONATION, channelId) },
+            ToonationAdapter(settings.debug) { channelId ->
+                if (proxyEnabled) proxyConnections.entries.firstOrNull {
+                    it.key.second == StreamingPlatform.TOONATION && it.value.channelId == channelId
+                }?.key?.first else ownership.owner(StreamingPlatform.TOONATION, channelId)
+            },
             SoopAdapter(settings.debug, settings.soopBalloonAsWon),
             TwitchAdapter(settings.twitchToken),
             WeflabAdapter(),
