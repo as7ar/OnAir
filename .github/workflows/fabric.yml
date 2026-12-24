@@ -1,25 +1,21 @@
-name: Fabric Client
+name: Fabric Build
 
 on:
   push:
     branches: [master]
     paths:
-      - "client/**"
-      - "client-26.3/**"
-      - "client-26.1/**"
+      - "platforms/fabric/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle/**"
-      - ".github/workflows/client.yml"
+      - ".github/workflows/fabric.yml"
   pull_request:
     paths:
-      - "client/**"
-      - "client-26.3/**"
-      - "client-26.1/**"
+      - "platforms/fabric/**"
       - "build.gradle.kts"
       - "settings.gradle.kts"
       - "gradle/**"
-      - ".github/workflows/client.yml"
+      - ".github/workflows/fabric.yml"
   workflow_dispatch:
 
 jobs:
@@ -29,11 +25,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - project: client
+          - project: fabric
+            directory: "26.4.1"
             version: "26.4.1"
-          - project: client-26.3
+          - project: fabric-26.3
+            directory: "26.3"
             version: "26.3"
-          - project: client-26.1
+          - project: fabric-26.1
+            directory: "26.1"
             version: "26.1"
     steps:
       - uses: actions/checkout@v4
@@ -53,5 +52,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: OnAir-Fabric-${{ matrix.version }}
-          path: ${{ matrix.project }}/build/libs/*.jar
+          path: platforms/fabric/${{ matrix.directory }}/build/libs/*.jar
           if-no-files-found: error

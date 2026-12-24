@@ -13,10 +13,14 @@ include(
     ":common",
     ":platforms:bukkit",
     ":platforms:velocity",
-    ":client",
-    ":client-26.3",
-    ":client-26.1"
+    ":fabric",
+    ":fabric-26.3",
+    ":fabric-26.1"
 )
+
+project(":fabric").projectDir = file("platforms/fabric/26.4.1")
+project(":fabric-26.3").projectDir = file("platforms/fabric/26.3")
+project(":fabric-26.1").projectDir = file("platforms/fabric/26.1")
 
 dependencyResolutionManagement {
     repositories {
